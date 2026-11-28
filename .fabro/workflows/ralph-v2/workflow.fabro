@@ -443,7 +443,11 @@ jq -nc --arg l \"$LOOP\" --argjson r \"${RUNG:-0}\" --arg p \"$PH\" --argjson rb
     // cases, each naming one; every goal's `check` a non-empty span in backticks or a path
     // that exists; every `path:N` or `path:N-M` in the dossier a file with that many lines (a
     // token that names no file and has neither a `/` nor an extension, such as `localhost:5432`
-    // or `127.0.0.1:3000`, is a port or a time, not a citation, and is passed over); and
+    // or `127.0.0.1:3000`, is a port or a time, not a citation, and is passed over; a bare file
+    // name such as `crud.py:40`, the form the box planner copies from a Task's own text, is
+    // resolved against `git ls-files` and stands when exactly one tracked file has that name,
+    // its citations rewritten to the full path in the stored plan so `excerpts` copies them,
+    // and is rejected with the candidates when several do); and
     // `bug_class` set when the Task came from a finding. It never fails the run: the first
     // rejection deletes the plan, writes the reason to `task_plan_error.txt` and routes
     // `retry`; the second writes the fallback plan (one goal per acceptance statement, the
@@ -456,7 +460,9 @@ J=$F/task_plan.json
 E=$F/task_plan_error.txt
 T=$F/task_plan_tries
 TASK=$F/current_task.json
+PM=$F/task_plan_paths
 mkdir -p $P
+rm -f $PM
 RENDER='def nl: [10] | implode; ($p[0].goals_done // []) as $d | ($p[0].context // \"\") + nl + nl + \"## Goals\" + nl + nl + ([($p[0].goals // [])[] | . as $g | if ($d | index($g.id)) != null then \"- \" + $g.id + \" (done): \" + $g.goal else \"- \" + $g.id + \": \" + $g.goal + \" Covers: \" + ([$g.covers[]? | tostring] | join(\", \")) + \". Check: \" + $g.check end] | join(nl)) + (if (($p[0].edge_cases // []) | length) > 0 then nl + nl + \"## Edge cases to cover\" + nl + nl + ([($p[0].edge_cases // [])[] | \"- \" + .id + \" (acceptance \" + (.covers | tostring) + \"): \" + .case + \" -> \" + .expected] | join(nl)) else \"\" end) + (if (($p[0].bug_class // \"\") != \"\") then nl + nl + \"## Class of the bug\" + nl + nl + $p[0].bug_class else \"\" end)'
 ID=$(jq -r '.id // empty' $TASK 2>/dev/null)
 N=$(jq -r '.acceptance | if type == \"array\" then length else 0 end' $TASK 2>/dev/null || echo 0)
@@ -512,9 +518,22 @@ if [ -z \"$WHY\" ]; then
     esac
     if [ ! -f \"$CF\" ]; then
       case \"$CF\" in
-        */* | *.[A-Za-z]*) WHY=\"context cites $CF, which is not a file in this checkout\"; break ;;
+        */*) WHY=\"context cites $CF, which is not a file in this checkout\"; break ;;
+        *.[A-Za-z]*)
+          HITS=$(git ls-files 2>/dev/null | awk -F/ -v b=\"$CF\" '$NF == b' | head -n 4)
+          NH=$(printf '%s' \"$HITS\" | grep -c .)
+          if [ \"$NH\" = 1 ]; then
+            echo \"$CF $HITS\" >> $PM
+            CF=$HITS
+          elif [ \"$NH\" -gt 1 ]; then
+            WHY=\"context cites $CF, which is not a path from the repository root and could be any of: $(printf '%s' \"$HITS\" | tr '[:space:]' ' ')\"
+            break
+          else
+            WHY=\"context cites $CF, which is not a file in this checkout\"
+            break
+          fi ;;
+        *) continue ;;
       esac
-      continue
     fi
     CL=$(awk 'END {print NR}' \"$CF\")
     if [ \"$LE\" -gt \"$CL\" ]; then WHY=\"context cites $CF:$LE, and $CF has only $CL lines\"; break; fi
@@ -532,6 +551,13 @@ FB=false
 if [ -z \"$WHY\" ]; then
   ID=${ID:-task}
   jq 'del(._io) + {goals_done: [], plan_type: \"planned\"}' $J > $P/$ID.json 2>/dev/null
+  if [ -s $PM ] && [ -s $P/$ID.json ]; then
+    while read O NW; do
+      jq --arg o \"$O:\" --arg n \"$NW:\" '.context |= (split($o) as $s | reduce range(1; $s | length) as $i ($s[0]; . + (if test(\"[A-Za-z0-9_./-]$\") then $o else $n end) + $s[$i]))' $P/$ID.json > $P/$ID.tmp 2>/dev/null && [ -s $P/$ID.tmp ] && mv $P/$ID.tmp $P/$ID.json
+      rm -f $P/$ID.tmp
+      echo 'task_plan_gate: the dossier cited '$O' bare; it is '$NW', and the plan now says so' >&2
+    done < $PM
+  fi
   if [ -s $P/$ID.json ]; then PLAN_TYPE=planned; else
     rm -f $P/$ID.json
     WHY='the gate could not store the plan it had accepted'

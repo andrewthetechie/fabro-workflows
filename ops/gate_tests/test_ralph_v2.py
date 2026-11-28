@@ -346,6 +346,21 @@ def test_task_plan_gate(ck, tmp_path):
     setup()
     put(plan(context="The app listens on localhost:5432, 127.0.0.1:3000 and runs at 10:30.\n"))
     ck("a port or a time is not a citation", "go", go()["task_plan_route"])
+    # A bare file name, the form the box planner copies from a Task's text: one tracked file
+    # of that name resolves it, and the stored plan cites the full path so excerpts copies it.
+    commit_all(repo, {"lib/only.txt": "x\ny\nz\n"}, "a file whose name is unique")
+    setup()
+    put(plan(context="- only.txt:2 and lib/only.txt:1, then only.txt:3\n"))
+    ck("a bare name one tracked file has is resolved", "go", go()["task_plan_route"])
+    ck("the stored plan cites the full path", "- lib/only.txt:2 and lib/only.txt:1, then lib/only.txt:3",
+       jq(".context", file=T / "task_plans/t1.json"))
+    ck("the rendered dossier cites the full path", "1",
+       count("^- lib/only.txt:2 and lib/only.txt:1, then lib/only.txt:3$", file=T / "task-context.md"))
+    ck("no bare citation is left", "0", count("(^|[^/])only[.]txt:", file=T / "task-context.md"))
+    reject(plan(context="- only.txt:9\n"), "context cites lib/only.txt:9, and lib/only.txt has only 3 lines")
+    # Two tracked files of that name: the planner is told which they are.
+    reject(plan(context="- a.txt:1\n"),
+           "context cites a.txt, which is not a path from the repository root and could be any of: src/a.txt test/a.txt")
     reject(plan(edge_cases=[{"id": "e%d" % i, "case": "c", "expected": "e", "covers": 1}
                             for i in range(1, 8)]),
            "the plan has 7 edge cases and at most six fit")
