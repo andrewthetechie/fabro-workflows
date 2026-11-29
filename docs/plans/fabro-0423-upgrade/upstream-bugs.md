@@ -1,5 +1,12 @@
 # Fabro 0.423 bugs found while planning the upgrade
 
+Update 2026-11-29 - all 4 of these have been filed by the operator
+https://github.com/fabro-sh/fabro/issues/1133
+https://github.com/fabro-sh/fabro/issues/963
+https://github.com/fabro-sh/fabro/issues/1132
+https://github.com/fabro-sh/fabro/issues/1097
+
+
 **Status: for the operator's review. Do not file these (D6).** Each report is written so that it
 could be filed as it is, if the operator decides to file it later. Before you file a report,
 remove the "Effect on this factory" section, because it describes our private setup.
