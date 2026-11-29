@@ -1,8 +1,7 @@
 # Fabro Workflows
 
-Four production Fabro workflow packages (`backlog`, `pr-review`, `issue-triage`, `arch-review`) and
-the ops tooling for the single-tenant host that runs them against four target
-repositories.
+Sixteen Fabro workflow packages and the ops tooling for the single-tenant host that runs them
+against six target repositories.
 
 ## Language
 
@@ -130,9 +129,17 @@ One row per released **Coder lease**, in the scheduler's own `run_history` table
 box ran it, which issue, how it ended, and whether its PR had merged at that instant.
 Written inside the transaction that deletes the lease, so it survives the crash that
 would otherwise lose both. A point-in-time record — it says what the ending *was*, not
-what became of the PR later — and it covers scheduler-dispatched `backlog` runs only, so
-a **Manual fire** appears nowhere in it. Read at `GET /history`. See ADR 0008.
+what became of the PR later. It covers every leased run and nothing else: the `backlog`,
+`ralph` and `ralph-v2` issue runs, the `pr-review` runs the **Scheduler** leases, and the
+`issue-sharpen` leases. An automation-fired run, a **Background run** and a **Manual fire**
+hold no lease and appear nowhere in it. Read at `GET /history`. See ADR 0008.
 _Avoid_: audit log, run log (fabro has its own), archive
+
+**Run outcome**:
+How a released run ended, as its **Run history** row records it: `succeeded`, `failed`,
+`dead` or `lost`. A cancelled run is `failed`. The scheduler's column and API call it
+`kind`; everything else says outcome, because a "kind" is a background job type.
+_Avoid_: kind (outside the scheduler's own API), status (fabro's run state), result
 
 **Queue item**:
 One open, `agent`-labelled issue that is neither `agent-in-progress` nor `agent-stuck`.
@@ -146,6 +153,14 @@ coder instances: it inventories work from GitHub, orders it, and creates one fab
 at a time. Distinct from fabro's own scheduler, which only promotes `runnable` runs FIFO
 and cannot be steered.
 _Avoid_: dispatcher, orchestrator, queue manager
+
+**Factory MCP**:
+`ops/factory-mcp/`, a service in the `~/fabro` compose project that answers an operator's
+agent questions about the factory (runs, the queue, the pools, issues, the vocabulary) in
+one compact tool result each, over HTTP with a bearer token. It reads the fabro API, the
+**Scheduler**'s API and GitHub, and its only writes are a cancel and a **Drain**. Not
+`fabro-io`, the in-sandbox Stage I/O MCP server (ADR 0016). See ADR 0035.
+_Avoid_: the MCP (ambiguous), ops server, factory API
 
 **Drain**:
 Marking a coder instance ineligible for new dispatch while letting its current run
@@ -166,6 +181,13 @@ _Avoid_: priority (that is the repo's), pin, jump
 priority. The whole anti-starvation mechanism — chosen over a continuous aging score
 because "nothing waits more than T" is verifiable by looking at the queue.
 _Avoid_: aging, decay
+
+**Rank tier**:
+The rule that placed a **Queue item** in dispatch order, one of four, highest first:
+`override` (an **Override**), `priority_label` (the **Priority label**), `past_ceiling`
+(waited longer than the **Starvation ceiling**) and `repo_priority` (everything else, by repo
+priority). Each tier is ordered within itself; no item is in two.
+_Avoid_: starved (that is **Starvation**, the opposite sense), priority tier, bucket
 
 **Double-fire guard** *(retired)*:
 Was the `/tmp/fabro/review_triggered` marker file that stopped `trigger_review` firing a
@@ -190,7 +212,7 @@ cron every 15 minutes. It never alerts on a failed run — failure alerting is h
 _Avoid_: watchdog, alerting (the hooks alert; the monitor watches)
 
 **Starvation**:
-Zero open `agent`-labeled issues across all four target repos — the factory is out of
+Zero open `agent`-labeled issues across every target repo — the factory is out of
 work. A monitor condition, not a run state. Note this is the *opposite* sense to the
 **Starvation ceiling**, which is about a queued item never being picked: here there is
 nothing to pick.
@@ -457,7 +479,9 @@ _Avoid_: sub-task, sub-issue (GitHub's name for the link, not for the concept)
 **Held issue**:
 An issue that is ready to work but is in neither the queue nor progress, because it waits
 on another piece of work to land first: a **Child issue** waits on its predecessor child, and a
-**Remainder issue** waits on its parent's PR.
+**Remainder issue** waits on its parent's PR. The first carries `agent-held` and the second
+`agent-remainder`, so a count of held issues counts both labels. Not a `precheck-*` hold, which
+is the precheck's verdict that an issue should not run at all.
 _Avoid_: blocked, parked, deferred
 
 **Stage manifest**:
