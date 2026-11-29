@@ -327,8 +327,11 @@ CREATE TABLE IF NOT EXISTS run_summary (
   task_plans    TEXT,
   -- Plan criterion coverage (issue #74, shadow): the last ready plan_gate visit's
   -- plan_uncovered. NULL = no ready plan, or summarized before the gate published it;
-  -- -1 = the coverage pass could not parse. A measurement only; it routes nothing.
-  plan_uncovered INTEGER
+  -- -1 = the criteria could not be measured. A measurement only; it routes nothing.
+  plan_uncovered INTEGER,
+  -- How many of those uncovered criteria a Refuter visit ruled not_met. NULL whenever
+  -- plan_uncovered is NULL or -1.
+  plan_uncovered_not_met INTEGER
 );
 
 -- One row per Task review round of a `ralph-v2` run (ralph-v2 11, C5 step 9): the thirteen
@@ -573,8 +576,9 @@ ADDED_COLUMNS = {
         "first_round": "first_round TEXT",
         "task_plans": "task_plans TEXT",
         # Plan criterion coverage (issue #74, shadow). NULL on a run summarized before the
-        # gate published it, or with no ready plan; -1 is a coverage parse failure.
+        # gate published it, or with no ready plan; -1 is "not measured by the gate".
         "plan_uncovered": "plan_uncovered INTEGER",
+        "plan_uncovered_not_met": "plan_uncovered_not_met INTEGER",
     },
 }
 
@@ -2034,8 +2038,9 @@ class Store:
                 " terminal_node, path, refute, events, error, first_edit_ms, dispositions,"
                 " task_validations, task_validation_unchecked, task_validation_untested,"
                 " final_routes, post_iterations, loop_exhausted, task_sources,"
-                " pre_review_arm, pre_review_verdict, first_round, task_plans, plan_uncovered)"
-                " VALUES (?, 'ok', 1, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                " pre_review_arm, pre_review_verdict, first_round, task_plans, plan_uncovered,"
+                " plan_uncovered_not_met)"
+                " VALUES (?, 'ok', 1, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(run_id) DO UPDATE SET status = 'ok',"
                 "  attempts = run_summary.attempts + 1, summarized_at = excluded.summarized_at,"
                 "  terminal_node = excluded.terminal_node, path = excluded.path,"
@@ -2052,7 +2057,8 @@ class Store:
                 "  pre_review_verdict = excluded.pre_review_verdict,"
                 "  first_round = excluded.first_round,"
                 "  task_plans = excluded.task_plans,"
-                "  plan_uncovered = excluded.plan_uncovered",
+                "  plan_uncovered = excluded.plan_uncovered,"
+                "  plan_uncovered_not_met = excluded.plan_uncovered_not_met",
                 (
                     summary.run_id,
                     stamp,
@@ -2081,6 +2087,7 @@ class Store:
                         }
                     ),
                     summary.plan_uncovered,
+                    summary.plan_uncovered_not_met,
                 ),
             )
             self._conn.executemany(

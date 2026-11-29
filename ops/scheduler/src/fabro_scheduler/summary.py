@@ -74,8 +74,10 @@ Pure: no I/O, so the parsing is tested with fixture event lines.
 
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -158,11 +160,14 @@ LEARN_PREP_NODE = "learn_prep"
 PRE_REVIEW_PREP_NODE = "pre_review_prep"
 PRE_REVIEW_CHECK_NODE = "pre_review_check"
 
-# The plan criterion-coverage gate (issue #74, shadow). Both `ralph` and `ralph-v2` spell it
-# identically, so like the pre-review nodes it needs no workflow key; `backlog` has no such
-# node and records NULL. `plan_gate` publishes `plan_uncovered` on every `ready` plan: the
-# count of acceptance criteria no Task's `covers` (or `checks`) quotes, -1 on a parse failure.
+# The plan criterion-coverage gate (issue #74, shadow) and the Refuter whose `not_met` rulings
+# it is measured against. Both `ralph` and `ralph-v2` spell them identically, so like the
+# pre-review nodes they need no workflow key; `backlog` has no `plan_gate` and records NULL.
+# `plan_gate` publishes `plan_uncovered` on every `ready` plan (the count of acceptance criteria
+# no Task's `covers` or `checks` quotes; -1 = not measured) and `plan_uncovered_criteria`, a
+# JSON string of those texts.
 PLAN_GATE = "plan_gate"
+REFUTE_NODE = "refute"
 
 # The plan trial's coder measurements (#25). Superseded by `NODES`, kept because the
 # docstrings and the tests below name them.
@@ -367,8 +372,12 @@ class RunSummary:
     # --- plan criterion coverage (issue #74, shadow). ---------------------------
     # The last `ready` plan_gate visit's `plan_uncovered`: how many acceptance criteria no
     # Task covers. None on a run with no ready plan (or from before the gate published it),
-    # -1 when the coverage pass could not parse. Routes nothing; a measurement only.
+    # -1 when the criteria could not be measured. Routes nothing; a measurement only.
     plan_uncovered: int | None = None
+    # How many of those uncovered criteria any Refuter visit ruled `not_met`, matched by the
+    # gate's own containment, so a ruling the Refuter reworded is missed. None when
+    # `plan_uncovered` is None or -1.
+    plan_uncovered_not_met: int | None = None
     # --- the ralph-v2 trial's measures (ralph-v2 11). ---------------------------
     # The first hosted round's submitted results (see `FirstRound`): None on a workflow
     # that is not an arm, and None fields on an arm that stopped before a reviewer.
@@ -436,6 +445,9 @@ def summarize(
     pre_review_arm: str | None = None
     pre_review_verdict: str | None = None
     plan_uncovered: int | None = None
+    uncovered_criteria: list[str] = []  # that same visit's uncovered texts
+    refuter_args: Mapping[str, object] | None = None  # the current `refute` visit's last submit
+    refuter_not_met: list[str] = []  # criterion texts ruled `not_met`, over every visit
     # The `ralph-v2` trial (ralph-v2 11): the first hosted round's five counts, the Task
     # review rounds, and the planner gate's accepted plans. Each is filled only for the
     # workflow that has the nodes, so a `backlog` run records none of them.
@@ -515,6 +527,15 @@ def summarize(
                     first_standards = _count_where(args.get("findings"), "severity", "error")
                 elif node == "spec":
                     first_spec = _count_where(args.get("findings"), "severity", "error")
+
+        # Every Refuter visit's `not_met` criteria, for the coverage join (issue #74).
+        if node == REFUTE_NODE and name == "agent.tool.started":
+            args = _submit_arguments(props)
+            if args is not None:
+                refuter_args = args
+        elif node == REFUTE_NODE and name == "stage.completed" and refuter_args is not None:
+            refuter_not_met += _not_met_criteria(refuter_args)
+            refuter_args = None
 
         if name == "agent.route.failover" and is_v2 and node in TASK_REVIEW_STAGES:
             review_failover = True
@@ -709,7 +730,9 @@ def summarize(
             # arms publish it; a run from before the gate did records None, not 0.
             updates = props.get("context_updates")
             if isinstance(updates, Mapping) and _str(updates.get("plan_status")) == "ready":
-                plan_uncovered = _signed_int_or_none(updates.get("plan_uncovered"))
+                raw = updates.get("plan_uncovered")
+                plan_uncovered = -1 if raw == "-1" else _int_or_none(raw)
+                uncovered_criteria = _json_strings(updates.get("plan_uncovered_criteria"))
 
     # A node's box time is its corrected wall time when the node is a coder box, so a
     # retried box stage's both attempts count as box time (issue #66).
@@ -738,6 +761,11 @@ def summarize(
         pre_review_arm=pre_review_arm,
         pre_review_verdict=pre_review_verdict,
         plan_uncovered=plan_uncovered,
+        plan_uncovered_not_met=(
+            None
+            if plan_uncovered is None or plan_uncovered < 0
+            else _matched(uncovered_criteria, refuter_not_met)
+        ),
         # A `backlog` run has neither an arm's hosted round nor a Task review loop, and
         # `first_round=None` is what tells it from an arm that never reached a reviewer.
         first_round=(
@@ -831,15 +859,50 @@ def _int_or_none(value: object) -> int | None:
     return None
 
 
-def _signed_int_or_none(value: object) -> int | None:
-    """Like `_int_or_none` but keeps a negative count: `plan_uncovered`'s -1 parse failure
-    is a distinct fact from None (not measured), so the sign must survive."""
-    if isinstance(value, bool):
+def _submit_arguments(props: Mapping[str, object]) -> Mapping[str, object] | None:
+    """The arguments of an `agent.tool.started` event that is a `submit` call, else None."""
+    inner = props.get("event")
+    call = inner.get("ToolCallStarted") if isinstance(inner, Mapping) else None
+    if not isinstance(call, Mapping) or not _str(call.get("tool_name")).endswith(SUBMIT_TOOL):
         return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        body = value[1:] if value.startswith("-") else value
-        if body.isdigit():
-            return int(value)
-    return None
+    args = call.get("arguments")
+    return args if isinstance(args, Mapping) else None
+
+
+def _not_met_criteria(args: Mapping[str, object]) -> list[str]:
+    """The criterion texts a Refuter submit ruled `not_met`."""
+    criteria = args.get("criteria")
+    if not isinstance(criteria, Sequence) or isinstance(criteria, str):
+        return []
+    return [
+        _str(row.get("criterion"))
+        for row in criteria
+        if isinstance(row, Mapping) and row.get("status") == "not_met"
+    ]
+
+
+def _json_strings(value: object) -> list[str]:
+    """A context value holding a JSON array of strings; empty for anything else."""
+    try:
+        parsed = json.loads(_str(value))
+    except ValueError:
+        return []
+    return [item for item in parsed if isinstance(item, str)] if isinstance(parsed, list) else []
+
+
+def _normal_criterion(text: str) -> str:
+    """`plan_gate`'s `norm`: one-line, no list or checkbox markup, lower case."""
+    text = " ".join(text.split())
+    text = re.sub(r"^([-*+]|[0-9]+[.)]) ", "", text)
+    text = re.sub(r"^\[[ xX]?\]( |$)", "", text)
+    return text.strip().lower()
+
+
+def _matched(criteria: Sequence[str], rulings: Sequence[str]) -> int:
+    """How many `criteria` some ruling quotes, by containment in either direction."""
+    quotes = [quote for quote in map(_normal_criterion, rulings) if quote]
+    return sum(
+        1
+        for criterion in map(_normal_criterion, criteria)
+        if criterion and any(quote in criterion or criterion in quote for quote in quotes)
+    )

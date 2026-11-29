@@ -183,6 +183,7 @@ fi
 KEEP=''
 PO=0
 PU=0
+PUC='[]'
 if [ \"$S\" = invalid ] && [ -s /tmp/fabro/plan_review/previous_task_list.json ]; then S=ready; KEEP=1; echo 'plan_gate: the repair turn wrote no valid Task list, so the first plan stands' >&2; fi
 echo 0 > /tmp/fabro/plan_attempts
 if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
@@ -200,19 +201,37 @@ if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
   echo 0 > /tmp/fabro/task_index
   MOVED=$(jq length /tmp/fabro/remainder.json 2>/dev/null || echo 0)
   if [ \"$MOVED\" != 0 ]; then echo 'plan: the first 8 Tasks run here and '$MOVED' go to the remainder, which file_remainder files as one issue after open_pr' >&2; fi
-  jq -r '.body // \"\"' /tmp/fabro/issue.json 2>/dev/null | awk '/^## Acceptance criteria$/{s=1; next} s && /^## /{s=0} s && /^[-*] /{t=$0; sub(/^[-*] /,\"\",t); sub(/^[[] ] /,\"\",t); sub(/^[[]x] /,\"\",t); sub(/^[[]X] /,\"\",t); print t}' > /tmp/fabro/plan_criteria.txt
-  jq -Rn '[inputs | select(length > 0)]' /tmp/fabro/plan_criteria.txt > /tmp/fabro/plan_criteria.json
-  if jq --slurpfile ca /tmp/fabro/plan_criteria.json 'def norm: ascii_downcase | gsub(\"  +\"; \" \") | sub(\"^ +\"; \"\") | sub(\" +$\"; \"\"); ($ca[0]) as $orig | ($orig | map(norm)) as $crit | ([.tasks[]? | (.covers // [])[]? | tostring | norm | select(length > 0)]) as $covers | ([.checks[]? | (.criterion // \"\") | tostring | norm | select(length > 0)]) as $checks | [range($crit | length) | . as $i | ($crit[$i]) as $c | {i: $i, hit: (([$covers[] | . as $cv | select(($cv | contains($c)) or ($c | contains($cv)))] | length) > 0 or ([$checks[] | . as $ck | select(($ck | contains($c)) or ($c | contains($ck)))] | length) > 0)}] as $rows | {criteria: ($orig | length), covered: ([$rows[] | select(.hit)] | length), uncovered: [$rows[] | select(.hit | not) | $orig[.i]]}' $F > /tmp/fabro/plan_coverage.json 2>/dev/null; then
-    PU=$(jq '.uncovered | length' /tmp/fabro/plan_coverage.json 2>/dev/null || echo -1)
-    case \"$PU\" in '' | *[!0-9]*) PU=-1 ;; esac
-  else
-    PU=-1
+  if ! jq --slurpfile tl $F 'def unmark: gsub(\"[[:space:]]+\"; \" \") | sub(\"^ \"; \"\") | sub(\"^([-*+]|[0-9]+[.)]) \"; \"\") | sub(\"^[[][ xX]?[]]( |$)\"; \"\") | sub(\"^ \"; \"\") | sub(\" $\"; \"\");
+def norm: unmark | ascii_downcase;
+def depth: if test(\"^#+[[:space:]]\") then (capture(\"^(?<h>#+)\").h | length) else 0 end;
+def bullets: reduce (split([10] | implode) | .[] | sub(\"[[:space:]]+$\"; \"\")) as $l ({fence: \"\", at: 0, skip: false, open: false, items: []};
+  if ($l | test(\"^[[:space:]]*(```|~~~)\")) then ($l | capture(\"(?<m>```|~~~)\").m) as $m | (if .fence == \"\" then .fence = $m elif .fence == $m then .fence = \"\" else . end) | .open = false
+  elif .fence != \"\" then .
+  elif ($l | depth) > 0 then ($l | depth) as $d | .open = false
+    | if ($l | test(\"^###?[[:space:]]+acceptance([[:space:]]+criteria)?[[:space:]]*(:|[(].*)?$\"; \"i\")) then .at = $d | .skip = false
+      elif .at > 0 and $d > .at then .skip = ($l | test(\"post-deploy|human action\"; \"i\"))
+      else .at = 0 end
+  elif .at == 0 or .skip then .
+  elif ($l | test(\"^([-*+]|[0-9]+[.)])[[:space:]]\")) then .items += [$l] | .open = true
+  elif .open and ($l | test(\"^[[:space:]]+[^[:space:]]\")) then .items[-1] += \" \" + $l
+  else .open = false end) | .items;
+[(.body // \"\") | bullets[] | unmark | select(. != \"\")] as $crit
+| ([$tl[0].tasks[]? | (.covers // [])[]?] + [$tl[0].checks[]? | .criterion // \"\"] | map(tostring | norm | select(. != \"\"))) as $quotes
+| [$crit[] | select(norm as $c | any($quotes[]; contains($c) or inside($c)) | not)] as $un
+| if ($crit | length) == 0 then {error: \"no acceptance criteria found in the issue body\"}
+  else {criteria: ($crit | length), covered: (($crit | length) - ($un | length)), uncovered: $un} end' /tmp/fabro/issue.json > /tmp/fabro/plan_coverage.json 2>/dev/null || [ ! -s /tmp/fabro/plan_coverage.json ]; then
+    echo '{\"error\":\"the issue or the Task list could not be read\"}' > /tmp/fabro/plan_coverage.json
   fi
-  if [ \"$PU\" != 0 ] && [ \"$PU\" != -1 ]; then echo 'plan: '$PU' acceptance criterion(s) no Task covers (shadow, issue 74)' >&2; fi
 fi
-if [ \"$S\" = ready ] && [ -n \"$KEEP\" ]; then
-  PU=$(jq '.uncovered | length' /tmp/fabro/plan_coverage.json 2>/dev/null || echo 0)
-  case \"$PU\" in '' | *[!0-9]*) PU=0 ;; esac
+if [ \"$S\" = ready ] && [ -e /tmp/fabro/plan_coverage.json ]; then
+  PU=$(jq 'if has(\"error\") then -1 else (.uncovered | length) end' /tmp/fabro/plan_coverage.json 2>/dev/null)
+  case \"$PU\" in -1) : ;; '' | *[!0-9]*) PU=-1 ;; esac
+  if [ \"$PU\" = -1 ]; then
+    echo \"plan: acceptance criteria coverage was not measured: $(jq -r '.error // empty' /tmp/fabro/plan_coverage.json 2>/dev/null) (shadow, issue 74)\" >&2
+  elif [ \"$PU\" != 0 ]; then
+    PUC=$(jq -c '[.uncovered[] | .[0:300]][0:20]' /tmp/fabro/plan_coverage.json)
+    echo 'plan: '$PU' acceptance criterion(s) no Task covers (shadow, issue 74)' >&2
+  fi
 fi
 if [ \"$S\" = needs_human ]; then jq -r '.summary // empty' $F > /tmp/fabro/stuck_reason.md 2>/dev/null || true; fi
 QT=''
@@ -220,7 +239,7 @@ if [ \"$S\" = contradiction ]; then
   jq '{source: \"plan\", summary: (.summary // \"\"), items: [.contradictions[] | {criterion, non_goal, why: .needed_surface}]}' $F > /tmp/fabro/return.json
   QT=$(jq -r '[.items[] | \"- \" + .criterion + \" (conflicts with: \" + .non_goal + \")\"] | join(\"  \")' /tmp/fabro/return.json | tr -d '\"' | cut -c1-1200)
 fi
-jq -nc --arg s \"$S\" --arg q \"$QT\" --argjson po \"$PO\" --argjson pu \"$PU\" '{context_updates:{plan_status:$s,plan_oversized:$po,plan_uncovered:$pu,triage_questions:$q}}'"]
+jq -nc --arg s \"$S\" --arg q \"$QT\" --argjson po \"$PO\" --argjson pu \"$PU\" --arg puc \"$PUC\" '{context_updates:{plan_status:$s,plan_oversized:$po,plan_uncovered:$pu,plan_uncovered_criteria:$puc,triage_questions:$q}}'"]
 
     // copy: ralph.plan_review_prep
     plan_review_prep [label="Prepare the plan review", shape=parallelogram, timeout="2m", output_schema="routing",

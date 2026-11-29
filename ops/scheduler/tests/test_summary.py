@@ -620,3 +620,56 @@ def test_the_last_ready_plan_gate_visit_wins():
         },
     ]
     assert summarize("R1", [], events, workflow="ralph").plan_uncovered == 0
+
+
+def _gate(uncovered, texts="[]"):
+    return {"event": "stage.completed", "node_id": "plan_gate",
+            "properties": {"context_updates": {"plan_status": "ready", "plan_uncovered": uncovered,
+                                               "plan_uncovered_criteria": texts}}}
+
+
+def _refuter(*rulings):
+    """One `refute` visit: its submit, then its completion."""
+    criteria = [{"criterion": text, "status": status, "evidence": "e"} for text, status in rulings]
+    return [
+        {"event": "agent.tool.started", "node_id": "refute",
+         "properties": {"event": {"ToolCallStarted": {
+             "tool_name": "mcp__io__submit", "arguments": {"criteria": criteria}}}}},
+        {"event": "stage.completed", "node_id": "refute", "properties": {}},
+    ]
+
+
+def test_a_not_met_ruling_on_an_uncovered_criterion_is_counted():
+    """Issue #74's measurement: did the Refuter later rule `not_met` on a criterion no Task
+    covered? Both sides are compared as the gate compares them, across every Refuter visit."""
+    texts = json.dumps(["The gate writes `x`.", "Docs name the row.", "Nobody rules on this."])
+    events = [
+        _gate(3, texts),
+        *_refuter(("A covered criterion.", "not_met"), ("Docs name the row.", "met")),
+        # a later round: another whitespace and case, quoted with its list markup
+        *_refuter(("- [ ] the gate  writes `x`.", "not_met"), ("Docs name the row.", "unverifiable")),
+    ]
+    for workflow in ("ralph", "ralph-v2"):
+        assert summarize("R1", [], events, workflow=workflow).plan_uncovered_not_met == 1
+
+
+def test_a_not_met_ruling_elsewhere_is_not_the_uncovered_one():
+    events = [_gate(1, json.dumps(["Docs name the row."])),
+              *_refuter(("A covered criterion.", "not_met"))]
+    assert summarize("R1", [], events, workflow="ralph").plan_uncovered_not_met == 0
+
+
+def test_the_not_met_join_is_none_when_coverage_was_not_measured():
+    refuted = _refuter(("Anything.", "not_met"))
+    for events in ([_gate(-1), *refuted], refuted):
+        assert summarize("R1", [], events, workflow="ralph").plan_uncovered_not_met is None
+    assert summarize("R1", [], [_gate(0), *refuted], workflow="ralph").plan_uncovered_not_met == 0
+
+
+def test_the_join_reads_the_last_ready_plan():
+    events = [
+        _gate(1, json.dumps(["Docs name the row."])),
+        _gate(0),
+        *_refuter(("Docs name the row.", "not_met")),
+    ]
+    assert summarize("R1", [], events, workflow="ralph").plan_uncovered_not_met == 0
