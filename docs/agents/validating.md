@@ -58,6 +58,25 @@ compiles every `_io/schemas/*.schema.json` under draft 2020-12. The manifest is 
 inside a TOML literal, so it needs no escaping — `check` also fails if it ever
 contains `'''`.
 
+The factory MCP server (ADR 0035) is gated twice in `make check`, on the same two
+patterns. `python3.11 ops/factory-mcp/catalogue.py check` regenerates `catalogue.json`
+in memory and fails on drift from its four sources (`packages.toml`, `labels.toml`,
+`CONTEXT.md`, `docs/adr/`) or on a package directory with no row — the Stage-manifest
+gate's shape, for the same reason: the crate embeds the file, so a source change that
+skipped `generate` would ship a stale `get_factory_map`. It checks presence and
+derivation, not truth: nothing reads the hand-written `does` and `fired_by` prose.
+`cargo test` in `ops/factory-mcp/` shares step 7 and the `CHECK_CARGO` rule with
+`fabro-io`'s (the diff now covers both crates and `_io/schemas`): auth and the token
+rules, the C6 input patterns, the 8192-byte cap, every tool against recorded fixtures,
+and four whole-tree gates (no fixture carries a real repository name or a credential
+shape, no `src/` file names the sandbox-file endpoint, no fabro cancel call exists, and
+every `see` value in the tools is a heading in `skills/factory-ops/SKILL.md`). All of
+it is offline against fixtures: it proves the tools read the *recorded* shapes, not
+that the live upstreams still answer them. The live half is `make check-host`'s last
+step, `ops/factory-mcp/smoke.py` — `/health`, a 401 without a token, and one
+authenticated session over the LAN — plus the scheduler pytest suite for the routes
+the server reads, which `make check` does not run.
+
 A **version's payload** is the other half: `ops/check-payload.py` rebuilds the body
 `package_paths` sends for each package — the entrypoint's own package plus
 `workflows/_shared/`, as compact canonical JSON — and fails when one is over 1,500,000

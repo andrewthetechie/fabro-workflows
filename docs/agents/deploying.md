@@ -9,10 +9,11 @@ images only when their inputs changed since the last successful build. That is j
 by an rsync itemize plus a git-tree-hash stamp in `~/.fabro-deploy-stamps/` on the
 host, because every scheduler rebuild re-dates the draft-14 window (`FORCE=1`
 rebuilds anyway, `SKIP_IMAGES=1` skips the images). Single steps are
-`make deploy-scheduler`, `deploy-images`, `deploy-scripts`, `deploy-notify`,
-`deploy-compose`, `provision` and `verify-host`. `make compose-up CONFIRM=1` is the
-only target that restarts fabro. The logic lives in `ops/deploy-host.sh`. The
-commands below are what it runs, and the escape hatch when it cannot.
+`make deploy-scheduler`, `deploy-mcp`, `deploy-images`, `deploy-scripts`,
+`deploy-notify`, `deploy-compose`, `provision` and `verify-host`. `make compose-up
+CONFIRM=1` is the only target that restarts fabro. The logic lives in
+`ops/deploy-host.sh`. The commands below are what it runs, and the escape hatch when
+it cannot.
 
 **Workflow changes need no deploy.** Every automation resolves
 `.fabro/workflows/**` from `main` at fire time, so a merged graph or prompt is live
@@ -77,6 +78,17 @@ rsync -a --delete --exclude '.venv' --exclude '__pycache__' --exclude '.pytest_c
   ops/scheduler/ andrew@10.10.0.32:~/fabro/scheduler/
 ssh andrew@10.10.0.32 'cd ~/fabro && docker compose up -d --build scheduler'
 
+# the factory MCP server (ADR 0035). Same shape as the scheduler: the compose service
+# builds from ./factory-mcp, resolved relative to the compose file, so the tree has to
+# sit beside it on the host, and `--no-deps` names one service and never recreates fabro.
+# The step dies without ~/fabro/factory-mcp.env; ops/README.md *The factory MCP server*
+# creates it (and the Mac's ~/.fabro-deploy/factory-mcp.token, which `make check-host`'s
+# smoke step reads). `target` and `__pycache__` stay behind: the first is the Mac's build
+# dir, the second is bytecode `make check` writes beside smoke.py.
+rsync -a --delete --exclude target --exclude __pycache__ \
+  ops/factory-mcp/ andrew@10.10.0.32:~/fabro/factory-mcp/
+ssh andrew@10.10.0.32 'cd ~/fabro && docker compose up -d --build --no-deps factory-mcp'
+
 scp ops/docker-compose.yaml andrew@10.10.0.32:~/fabro/docker-compose.yaml
 scp ops/fabro-branch-sweep.sh andrew@10.10.0.32:~/bin/fabro-branch-sweep.sh
 scp ops/fabro-sandbox-sweep.sh andrew@10.10.0.32:~/bin/fabro-sandbox-sweep.sh
@@ -127,7 +139,11 @@ ssh andrew@10.10.0.32 'docker exec fabro-fabro-1 cat /storage/scripts/discord-no
 
 A compose change needs `cd ~/fabro && docker compose up -d` to take effect — or
 `docker compose up -d --build scheduler` for a scheduler code or `repos.toml` change,
-which names one service and leaves `fabro` alone. The host
+or `docker compose up -d --build --no-deps factory-mcp` for a factory-mcp one, each of
+which names one service and leaves `fabro` alone. `make verify-host` covers the
+factory-mcp container three ways: an rsync dry run of the tree, the build stamp, and
+its `/health`; `make check-host` then proves the auth path end to end with
+`ops/factory-mcp/smoke.py`. The host
 auto-merge switch is a server variable, so flipping it needs no deploy and no
 restart; it takes effect on the next run:
 

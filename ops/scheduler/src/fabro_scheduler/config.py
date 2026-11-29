@@ -290,8 +290,9 @@ BACKGROUND_GAP_MINUTES: dict[tuple[str, str], int] = {
 # predicts 0"): an unmeasured gap is not a gap to commit a job to.
 BACKGROUND_GAP_MINUTES_DEFAULT = 0
 
-# The loops the table covers today. `pr-review` leases a box too (task 06), but no gap
-# after its stages has been measured yet, so it predicts 0.
+# The loops the table covers today. `pr-review` leased a box only through the PR doctor
+# (more-local-inference 06), which was retired and removed (e193cbf): nothing dispatches
+# one today, so there is no gap to measure and it predicts 0.
 BACKGROUND_GAP_WORKFLOWS = ("backlog", "ralph", "ralph-v2")
 
 # The workflows whose box stages a background run must never overlap (D1). A coder loop
