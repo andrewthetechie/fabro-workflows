@@ -133,10 +133,9 @@ the `local` provider.
 
 Task 04 adds `fabro-io run-id`, which skips the `petri` value and reads the next source.
 
-## 3. The hooks page lists `checkpoint_saved`, but a `checkpoint_saved` hook never runs
+## 3. Regression: a `checkpoint_saved` hook never runs
 
-**Severity for us: high.** Five Discord notices depend on it. This is a documentation bug, or a
-regression.
+**Severity for us: high.** Five Discord notices depend on it.
 
 ### Summary
 
@@ -169,11 +168,24 @@ warning: … listens for `checkpoint_saved`, a Fabro platform event; Petri does 
 checkpoints, so this hook never runs (fabro.hooks.checkpoint_saved)
 ```
 
+### Probable cause
+
+Fabro never connected the event to the Petri engine. Petri's warning is correct for Petri alone,
+because Petri does not make checkpoints. Under Fabro, though, Fabro makes them: they are its
+`checkpoint` platform records and its run branch commits. Petri's integration checklist
+(`crates/fabro/HANDOFF.md`, "The integration checklist", item 3) names every other Fabro hook
+event as already running through Petri's local hook service: `run_start`, `sandbox_ready`,
+`stage_*`, `edge_selected`, `parallel_*`, `run_*` and `sandbox_cleanup`. It names checkpoint
+commits as Fabro's own work, in the transition adapter. `checkpoint_saved` is in neither list.
+Fabro 0.423 still accepts the event in its settings types (`HookEvent::CheckpointSaved` in
+`lib/foundation/fabro-types/src/settings/run.rs`) and in its API client, but no code runs it.
+
 ### Suggestion
 
-Fabro writes the checkpoint itself (the `checkpoint` platform record), so it could run the hook
-after that write. Otherwise, remove the event from the hooks page and state that a
-`checkpoint_saved` hook is refused or ignored.
+Run the configured `checkpoint_saved` hooks from Fabro's checkpoint adapter, after the commit and
+the `checkpoint` platform record are written. That gives 0.362's order: the stage's record is
+stored, then the hook runs. Until then, remove the event from the hooks page, and refuse the
+hook at run creation, so a configured hook does not stop with only a warning.
 
 ### Effect on this factory
 
