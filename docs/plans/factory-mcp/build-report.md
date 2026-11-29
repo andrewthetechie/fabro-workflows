@@ -37,13 +37,16 @@ amended `override, priority_label, past_ceiling, repo_priority`, not the issue's
 `ops/factory-mcp/` is a Rust crate (edition 2024, `rmcp = "=3.5.0"`, locked and built
 `--locked`). `ops/check.sh` step 7 runs `cargo test` in both crates when `ops/fabro-io/`,
 `_io/schemas/` or `ops/factory-mcp/` differ from `origin/main` (`CHECK_CARGO` rule);
-`CHECK_CARGO=always make check` is green on the task-11 tree (177 factory-mcp tests).
+`CHECK_CARGO=always make check` is green on the task-11 tree (178 factory-mcp
+tests — 177 at the builder's commit, plus criterion 16's `get_queue` transport test,
+added by the review).
 
 **4. Bearer auth — yes.**
 `fm/tests/http.rs` `a_request_without_a_token_is_401_with_www_authenticate_and_an_empty_body`
 drives both the missing-token and wrong-token cases; `fm/src/config.rs`
-`an_empty_secret_fails` and `each_missing_secret_is_named_never_valued` pin the exit-2
-startup failure; `fm/tests/http.rs` `no_log_line_contains_a_token` exercises real calls
+`an_empty_secret_fails` and `each_missing_secret_is_named_never_valued` pin the startup
+failure and the naming (the binary maps it to exit 2 in `fm/src/main.rs`);
+`fm/tests/http.rs` `no_log_line_contains_a_token` exercises real calls
 and a wrong-token 401 and greps every captured log line for all four secrets.
 
 **5. `/health` — yes.**
@@ -63,8 +66,11 @@ failure and the regenerate-in-memory equality (9 tests).
 The names are the amended set (`get_pools`, not `get_boxes`; `list_runs`'s input is
 `outcome`): `fm/tests/http.rs` `tools_list_is_exactly_the_twelve_names` and
 `one_bad_argument_per_input_rule` (one failing input per C6 rule, each `is_error` with
-`bad_argument`, against stub upstreams that panic on any call). Per-tool
-`...reaches_no_upstream` tests pin the no-URL half.
+`bad_argument`, against real upstream clients pointed at a dead port, so a reached
+upstream could only have produced `upstream_unavailable`). Per-tool tests pin the
+no-URL half: `...reaches_no_upstream` in `cancel_run`, `get_scorecard` and
+`set_pool_drain`, empty call-log assertions in `list_runs` and `get_precheck`, and
+`unreachable!` stubs for every route a tool never calls.
 
 **8. The 8 KB cap — yes.**
 `fm/src/result.rs`: `a_result_at_8191_and_8192_bytes_is_untouched`,
@@ -127,9 +133,11 @@ pointing at `docs/agents/invariants-host.md`).
 `fm/src/tools/get_run.rs`
 `a_down_scheduler_still_answers_from_fabro_with_the_degradation_marker`;
 `get_queue` with the scheduler down is `upstream_unavailable`
-(`a_non_200_is_upstream_unavailable_with_the_detail`, transport cases in the same
-module). Missing fields name route and field: every tool's
-`...missing...names_it` test (`get_queue`, `get_pools`, `get_run`, `get_run_routing`,
+(`a_non_200_is_upstream_unavailable_with_the_detail`, and
+`a_transport_failure_is_upstream_unavailable_naming_the_route`, added by this task's
+review — the claim stood here without the test). Missing fields name route and field:
+every tool's missing-field test (`...names_it`, `...names_the_field` or
+`...names_route_and_field` in `get_queue`, `get_pools`, `get_run`, `get_run_routing`,
 `get_scorecard`, `get_scheduler`, `list_issues`, `list_runs`, `cancel_run`,
 `set_pool_drain`).
 

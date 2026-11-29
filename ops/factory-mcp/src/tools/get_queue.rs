@@ -263,4 +263,71 @@ mod tests {
         assert!(error.message.contains("500"), "{}", error.message);
         assert!(error.message.contains("store is gone"), "{}", error.message);
     }
+
+    /// #83 criterion 16: the scheduler unreachable is `upstream_unavailable`
+    /// naming the route, never an empty queue.
+    #[test]
+    fn a_transport_failure_is_upstream_unavailable_naming_the_route() {
+        struct Down;
+        impl SchedulerApi for Down {
+            fn queue(&self) -> Result<(u16, String), UpstreamError> {
+                Err(UpstreamError {
+                    route: scheduler::ROUTE_QUEUE.to_string(),
+                    kind: crate::upstream::UpstreamErrorKind::Transport(
+                        "connection failed".to_string(),
+                    ),
+                })
+            }
+
+            fn history(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_HISTORY}")
+            }
+
+            fn history_run(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_HISTORY_RUN}")
+            }
+
+            fn pools(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_POOLS}")
+            }
+
+            fn box_health(&self, _: u32) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_BOX_HEALTH}")
+            }
+
+            fn health(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_HEALTH}")
+            }
+
+            fn calibration(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_CALIBRATION}")
+            }
+
+            fn scorecard(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_SCORECARD}")
+            }
+
+            fn scorecard_workflows(
+                &self,
+                _: &[(&str, String)],
+            ) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never calls {ROUTE_SCORECARD_WORKFLOWS}")
+            }
+
+            fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never POSTs")
+            }
+
+            fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never POSTs")
+            }
+
+            fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!("get_queue never POSTs")
+            }
+        }
+        let error = run(&Down).expect_err("the scheduler is down");
+        assert_eq!(error.code.as_str(), "upstream_unavailable");
+        assert!(error.message.contains("GET /api/queue"), "{}", error.message);
+    }
 }
