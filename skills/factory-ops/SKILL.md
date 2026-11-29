@@ -89,14 +89,21 @@ Two tools change the factory. The server ships with them on (`FACTORY_MCP_READON
 ## Raw data
 
 A tool result is capped at 8192 bytes. When the cap cuts one, `truncated.see` names one of
-the recipes below — each writes to disk under `$TMPDIR` and is read back with `grep` and
-`jq`, never poured into the context.
+the recipes below — each reads the full data from disk (a file under `$TMPDIR`, or the
+repository's own files for the catalogue) with `grep` and `jq`, never poured into the
+context.
 
 ### the catalogue
 
-`get_factory_map` embeds a generated catalogue. Its sources in this repository are
+`get_factory_map` embeds `ops/factory-mcp/catalogue.json`, generated from
 `ops/factory-mcp/packages.toml`, `skills/setup-repo-for-factory/data/labels.toml`,
-`CONTEXT.md` and `docs/adr/*.md` — read them directly.
+`CONTEXT.md` and `docs/adr/*.md`. The file is larger than a tool result, so `jq` one
+section or entry out of it rather than reading it whole:
+
+```sh
+jq '.packages' ops/factory-mcp/catalogue.json
+jq '.terms[] | select(.name == "Coder lease") | .text' ops/factory-mcp/catalogue.json
+```
 
 ### the raw run history recipe
 
