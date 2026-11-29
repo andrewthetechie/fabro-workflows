@@ -325,6 +325,14 @@ if [ ! -s /tmp/fabro/task-map.md ]; then rm -f /tmp/fabro/task-map.md; fi"]
     // summary to `stuck_reason.md` and ends at `mark_stuck`. `triage_questions` is on every
     // routing object because the Discord hook on `return_to_triage` fires at that node's
     // stage_start, before it could publish its own.
+    //
+    // `ready` also writes `/tmp/fabro/plan_coverage.json` (issue #74, shadow): the bullets
+    // under the issue's `## Acceptance criteria` (not `## Post-deploy checks` or `## Human
+    // actions`), each matched against every Task's `covers` and every `checks` criterion by
+    // bidirectional containment after lower-casing and collapsing spaces. It publishes the
+    // count of uncovered criteria as `plan_uncovered` and routes nothing on it. A coverage
+    // parse failure publishes -1; the KEEP path publishes the first pass's count (0 if its
+    // file is absent). The script is byte-identical in ralph-v2 (R10).
     plan_gate [label="Validate the plan", shape=parallelogram, timeout="1m", output_schema="routing",
         script="F=/tmp/fabro/task_list.json
 A=$(cat /tmp/fabro/plan_attempts 2>/dev/null || echo 0)
@@ -349,6 +357,7 @@ if [ \"$S\" = invalid ]; then
 fi
 KEEP=''
 PO=0
+PU=0
 if [ \"$S\" = invalid ] && [ -s /tmp/fabro/plan_review/previous_task_list.json ]; then S=ready; KEEP=1; echo 'plan_gate: the repair turn wrote no valid Task list, so the first plan stands' >&2; fi
 echo 0 > /tmp/fabro/plan_attempts
 if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
@@ -366,6 +375,19 @@ if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
   echo 0 > /tmp/fabro/task_index
   MOVED=$(jq length /tmp/fabro/remainder.json 2>/dev/null || echo 0)
   if [ \"$MOVED\" != 0 ]; then echo 'plan: the first 8 Tasks run here and '$MOVED' go to the remainder, which file_remainder files as one issue after open_pr' >&2; fi
+  jq -r '.body // \"\"' /tmp/fabro/issue.json 2>/dev/null | awk '/^## Acceptance criteria$/{s=1; next} s && /^## /{s=0} s && /^[-*] /{t=$0; sub(/^[-*] /,\"\",t); sub(/^[[] ] /,\"\",t); sub(/^[[]x] /,\"\",t); sub(/^[[]X] /,\"\",t); print t}' > /tmp/fabro/plan_criteria.txt
+  jq -Rn '[inputs | select(length > 0)]' /tmp/fabro/plan_criteria.txt > /tmp/fabro/plan_criteria.json
+  if jq --slurpfile ca /tmp/fabro/plan_criteria.json 'def norm: ascii_downcase | gsub(\"  +\"; \" \") | sub(\"^ +\"; \"\") | sub(\" +$\"; \"\"); ($ca[0]) as $orig | ($orig | map(norm)) as $crit | ([.tasks[]? | (.covers // [])[]? | tostring | norm | select(length > 0)]) as $covers | ([.checks[]? | (.criterion // \"\") | tostring | norm | select(length > 0)]) as $checks | [range($crit | length) | . as $i | ($crit[$i]) as $c | {i: $i, hit: (([$covers[] | . as $cv | select(($cv | contains($c)) or ($c | contains($cv)))] | length) > 0 or ([$checks[] | . as $ck | select(($ck | contains($c)) or ($c | contains($ck)))] | length) > 0)}] as $rows | {criteria: ($orig | length), covered: ([$rows[] | select(.hit)] | length), uncovered: [$rows[] | select(.hit | not) | $orig[.i]]}' $F > /tmp/fabro/plan_coverage.json 2>/dev/null; then
+    PU=$(jq '.uncovered | length' /tmp/fabro/plan_coverage.json 2>/dev/null || echo -1)
+    case \"$PU\" in '' | *[!0-9]*) PU=-1 ;; esac
+  else
+    PU=-1
+  fi
+  if [ \"$PU\" != 0 ] && [ \"$PU\" != -1 ]; then echo 'plan: '$PU' acceptance criterion(s) no Task covers (shadow, issue 74)' >&2; fi
+fi
+if [ \"$S\" = ready ] && [ -n \"$KEEP\" ]; then
+  PU=$(jq '.uncovered | length' /tmp/fabro/plan_coverage.json 2>/dev/null || echo 0)
+  case \"$PU\" in '' | *[!0-9]*) PU=0 ;; esac
 fi
 if [ \"$S\" = needs_human ]; then jq -r '.summary // empty' $F > /tmp/fabro/stuck_reason.md 2>/dev/null || true; fi
 QT=''
@@ -373,7 +395,7 @@ if [ \"$S\" = contradiction ]; then
   jq '{source: \"plan\", summary: (.summary // \"\"), items: [.contradictions[] | {criterion, non_goal, why: .needed_surface}]}' $F > /tmp/fabro/return.json
   QT=$(jq -r '[.items[] | \"- \" + .criterion + \" (conflicts with: \" + .non_goal + \")\"] | join(\"  \")' /tmp/fabro/return.json | tr -d '\"' | cut -c1-1200)
 fi
-jq -nc --arg s \"$S\" --arg q \"$QT\" --argjson po \"$PO\" '{context_updates:{plan_status:$s,plan_oversized:$po,triage_questions:$q}}'"]
+jq -nc --arg s \"$S\" --arg q \"$QT\" --argjson po \"$PO\" --argjson pu \"$PU\" '{context_updates:{plan_status:$s,plan_oversized:$po,plan_uncovered:$pu,triage_questions:$q}}'"]
 
     // ---- The plan review (issue #69, enforcing, every run) ----
     // One fresh reviewer, on the run's leased box, reads the issue and the Task list through

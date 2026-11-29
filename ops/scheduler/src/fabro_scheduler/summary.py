@@ -158,6 +158,12 @@ LEARN_PREP_NODE = "learn_prep"
 PRE_REVIEW_PREP_NODE = "pre_review_prep"
 PRE_REVIEW_CHECK_NODE = "pre_review_check"
 
+# The plan criterion-coverage gate (issue #74, shadow). Both `ralph` and `ralph-v2` spell it
+# identically, so like the pre-review nodes it needs no workflow key; `backlog` has no such
+# node and records NULL. `plan_gate` publishes `plan_uncovered` on every `ready` plan: the
+# count of acceptance criteria no Task's `covers` (or `checks`) quotes, -1 on a parse failure.
+PLAN_GATE = "plan_gate"
+
 # The plan trial's coder measurements (#25). Superseded by `NODES`, kept because the
 # docstrings and the tests below name them.
 EDIT_TOOLS = frozenset({"edit_file", "write_file"})
@@ -358,6 +364,11 @@ class RunSummary:
     # never reached the node, which is every run from before the stage existed.
     pre_review_arm: str | None = None
     pre_review_verdict: str | None = None
+    # --- plan criterion coverage (issue #74, shadow). ---------------------------
+    # The last `ready` plan_gate visit's `plan_uncovered`: how many acceptance criteria no
+    # Task covers. None on a run with no ready plan (or from before the gate published it),
+    # -1 when the coverage pass could not parse. Routes nothing; a measurement only.
+    plan_uncovered: int | None = None
     # --- the ralph-v2 trial's measures (ralph-v2 11). ---------------------------
     # The first hosted round's submitted results (see `FirstRound`): None on a workflow
     # that is not an arm, and None fields on an arm that stopped before a reviewer.
@@ -424,6 +435,7 @@ def summarize(
     loop_exhausted = False
     pre_review_arm: str | None = None
     pre_review_verdict: str | None = None
+    plan_uncovered: int | None = None
     # The `ralph-v2` trial (ralph-v2 11): the first hosted round's five counts, the Task
     # review rounds, and the planner gate's accepted plans. Each is filled only for the
     # workflow that has the nodes, so a `backlog` run records none of them.
@@ -691,6 +703,13 @@ def summarize(
                 plan_types[_str(updates.get("task_plan_type")) or "none"] += 1
                 plan_goals += _int(updates.get("task_plan_goals"))
                 plan_edges += _int(updates.get("task_plan_edges"))
+        elif name == "stage.completed" and node == PLAN_GATE:
+            # Issue #74 (shadow): the coverage count of the plan that went forward. Only a
+            # `ready` visit counts, and the last one wins (a repair turn re-validates). Both
+            # arms publish it; a run from before the gate did records None, not 0.
+            updates = props.get("context_updates")
+            if isinstance(updates, Mapping) and _str(updates.get("plan_status")) == "ready":
+                plan_uncovered = _signed_int_or_none(updates.get("plan_uncovered"))
 
     # A node's box time is its corrected wall time when the node is a coder box, so a
     # retried box stage's both attempts count as box time (issue #66).
@@ -718,6 +737,7 @@ def summarize(
         loop_exhausted=loop_exhausted,
         pre_review_arm=pre_review_arm,
         pre_review_verdict=pre_review_verdict,
+        plan_uncovered=plan_uncovered,
         # A `backlog` run has neither an arm's hosted round nor a Task review loop, and
         # `first_round=None` is what tells it from an arm that never reached a reviewer.
         first_round=(
@@ -808,4 +828,18 @@ def _int_or_none(value: object) -> int | None:
         return value
     if isinstance(value, str) and value.isdigit():
         return int(value)
+    return None
+
+
+def _signed_int_or_none(value: object) -> int | None:
+    """Like `_int_or_none` but keeps a negative count: `plan_uncovered`'s -1 parse failure
+    is a distinct fact from None (not measured), so the sign must survive."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        body = value[1:] if value.startswith("-") else value
+        if body.isdigit():
+            return int(value)
     return None

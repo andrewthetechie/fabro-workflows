@@ -55,7 +55,7 @@ def facts(*, state="open", labels=("agent-authored",), reason=None, report="comp
 
 def summary(run_id, stages, *, terminal="exit_node", failovers=None, refute=(),
             task_validations=(), unchecked=0, untested=0, final_routes=(),
-            post_iterations=0, loop_exhausted=False, task_sources=None):
+            post_iterations=0, loop_exhausted=False, task_sources=None, plan_uncovered=None):
     return RunSummary(
         run_id=run_id,
         stages={s.node_id: s for s in stages},
@@ -71,6 +71,7 @@ def summary(run_id, stages, *, terminal="exit_node", failovers=None, refute=(),
         post_iterations=post_iterations,
         loop_exhausted=loop_exhausted,
         task_sources=Counter(task_sources or {}),
+        plan_uncovered=plan_uncovered,
     )
 
 
@@ -80,6 +81,34 @@ def visit(mode, minutes, *, ok=True, reason=""):
 
 def compute(store):
     return scorecard.compute(store.scorecard_rows(*WINDOW), *WINDOW)
+
+
+def test_plan_coverage_shadow_aggregate(store):
+    """Issue #74 (shadow): the window counts runs whose plan_uncovered was measured, the
+    uncovered ones (>0) and parse failures (-1), and joins the uncovered runs to their PR's
+    workflow merge and the Refuter's not_met."""
+    run(store, "R1", pr=1, merged=True, workflow="ralph")
+    store.save_pr_facts(REPO, 1, facts(state="merged", merged_at="2026-10-05T05:00:00Z"))
+    store.save_run_summary(summary(
+        "R1", [], refute=[RefuteVerdict("fail", True, None, None, 1, 0, 0)], plan_uncovered=2))
+    run(store, "R2", pr=2, merged=False, workflow="ralph")
+    store.save_pr_facts(REPO, 2, facts(reason="held", report="blocked"))
+    store.save_run_summary(summary(
+        "R2", [], refute=[RefuteVerdict("pass", False, None, None, 1, 0, 0)], plan_uncovered=1))
+    run(store, "R3", pr=3, merged=True, workflow="ralph")
+    store.save_pr_facts(REPO, 3, facts(state="merged", merged_at="2026-10-05T05:00:00Z"))
+    store.save_run_summary(summary("R3", [], plan_uncovered=0))
+    run(store, "R4", pr=4, merged=False, workflow="ralph")
+    store.save_run_summary(summary("R4", [], plan_uncovered=-1))
+    run(store, "R5", pr=5, merged=False, workflow="ralph")
+    store.save_run_summary(summary("R5", []))
+
+    card = compute(store)
+    assert card.plan_coverage_runs == 4
+    assert card.plan_uncovered_runs == 2
+    assert card.plan_uncovered_merged == 1
+    assert card.plan_uncovered_not_met == 1
+    assert card.plan_parse_failures == 1
 
 
 def test_merge_attribution_and_held_reasons(store):
@@ -781,6 +810,7 @@ RALPH_CARD_BEFORE_TASK_11 = """Factory scorecard, 2026-10-05 to 2026-10-11 (2 ru
 | Runs with no PR, by terminal node | 0 runs, 0 box-hours: none |
 | Refuter first verdicts: pass / not_met / defects / unverifiable-only / other / invalid | 0 / 0 / 0 / 0 / 0 / 0; fix turns 0, cleared 0 |
 | Sharpened | applied 0, released unapplied 0; applied issues' PRs merged 0 of 0 |
+| Plan coverage (shadow) | measured 0, uncovered 0 (merged 0, Refuter not_met 0), parse failures 0 |
 | Refuter CI-credited criteria (first verdicts) | 0 over 0 runs |
 | Refuter hygiene rulings: hits cleared / unsure / tampering | 0 / 0 / 0 over 0 runs that carry them; no run in this window publishes them |
 | Ruled merges | 0 PR(s) the workflow merged on a cleared hit (0 run(s)) |

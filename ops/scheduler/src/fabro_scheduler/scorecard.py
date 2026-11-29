@@ -293,6 +293,15 @@ class Scorecard:
     sharpen_unapplied: int = 0
     sharpen_prs: int = 0
     sharpen_merged: int = 0
+    # Plan criterion coverage (issue #74, shadow): runs whose plan_uncovered was measured,
+    # how many had an uncovered criterion (>0) or a parse failure (-1), and of the uncovered
+    # runs how many merged by the workflow and how many the Refuter ruled not_met. A
+    # measurement only; the gate routes nothing on it.
+    plan_coverage_runs: int = 0
+    plan_uncovered_runs: int = 0
+    plan_uncovered_not_met: int = 0
+    plan_uncovered_merged: int = 0
+    plan_parse_failures: int = 0
 
     @property
     def merge_rate(self) -> float | None:
@@ -477,6 +486,35 @@ def compute(
         1 for key in sharpen_pr_keys if merged_by_workflow(pr_runs[key], facts.get(key))
     )
 
+    # --- plan criterion coverage (issue #74, shadow) ----------------------------
+    # The last ready plan_gate visit's plan_uncovered, per run. NULL is "not measured"
+    # (a run from before the gate, or with no ready plan); -1 is a coverage parse failure.
+    plan_coverage_runs = plan_uncovered_runs = plan_parse_failures = 0
+    plan_uncovered_not_met = plan_uncovered_merged = 0
+    for row in summaries.values():
+        pu = row["plan_uncovered"]
+        if pu is None:
+            continue
+        plan_coverage_runs += 1
+        if pu == -1:
+            plan_parse_failures += 1
+        elif pu > 0:
+            plan_uncovered_runs += 1
+    merged_run_ids = {
+        run["run_id"]
+        for key, runs in pr_runs.items()
+        if merged_by_workflow(runs, facts.get(key))
+        for run in runs
+    }
+    for row in summaries.values():
+        pu = row["plan_uncovered"]
+        if pu is None or pu <= 0:
+            continue
+        if row["run_id"] in merged_run_ids:
+            plan_uncovered_merged += 1
+        if _refute_not_met(row["refute"]):
+            plan_uncovered_not_met += 1
+
     return Scorecard(
         start=start,
         end=end,
@@ -521,6 +559,11 @@ def compute(
         sharpen_unapplied=sum(1 for row in rows.sharpen if row["state"] in UNAPPLIED_STATES),
         sharpen_prs=len(sharpen_pr_keys),
         sharpen_merged=sharpen_merged,
+        plan_coverage_runs=plan_coverage_runs,
+        plan_uncovered_runs=plan_uncovered_runs,
+        plan_uncovered_not_met=plan_uncovered_not_met,
+        plan_uncovered_merged=plan_uncovered_merged,
+        plan_parse_failures=plan_parse_failures,
     )
 
 
@@ -797,6 +840,9 @@ def to_markdown(card: Scorecard) -> str:
         f" fix turns {card.refute.fix_turns}, cleared {card.refute.fix_cleared} |",
         f"| Sharpened | applied {card.sharpen_applied}, released unapplied {card.sharpen_unapplied};"
         f" applied issues' PRs merged {card.sharpen_merged} of {card.sharpen_prs} |",
+        f"| Plan coverage (shadow) | measured {card.plan_coverage_runs}, uncovered {card.plan_uncovered_runs}"
+        f" (merged {card.plan_uncovered_merged}, Refuter not_met {card.plan_uncovered_not_met}),"
+        f" parse failures {card.plan_parse_failures} |",
         f"| Refuter CI-credited criteria (first verdicts) | {card.refute.first_ci_credited} over"
         f" {card.refute.first_ci_credited_runs} runs |",
         "| Refuter hygiene rulings: hits cleared / unsure / tampering |"
@@ -1555,6 +1601,19 @@ def _task_review_line(
             for node in TASK_REVIEW_BOX_NODES
         },
         plan_types=dict(plan_types.most_common()),
+    )
+
+
+def _refute_not_met(text: str | None) -> bool:
+    """Whether any stored Refuter visit ruled a criterion not_met (issue #74's join)."""
+    if not text:
+        return False
+    try:
+        visits = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(visits, list) and any(
+        isinstance(v, dict) and v.get("not_met") is True for v in visits
     )
 
 

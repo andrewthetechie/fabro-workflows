@@ -561,3 +561,62 @@ def test_the_last_pre_review_verdict_wins():
         },
     ]
     assert summarize("R1", [], events).pre_review_verdict == "no_base"
+
+
+def test_plan_uncovered_comes_from_the_ready_plan_gate_visit():
+    """Issue #74 (shadow): `plan_gate` publishes `plan_uncovered` on a ready plan. Both arms
+    spell the id identically, so one collector reads them."""
+    events = [
+        {
+            "event": "stage.completed",
+            "node_id": "plan_gate",
+            "properties": {"context_updates": {"plan_status": "ready", "plan_uncovered": 2}},
+        }
+    ]
+    for workflow in ("ralph", "ralph-v2"):
+        assert summarize("R1", [], events, workflow=workflow).plan_uncovered == 2
+
+
+def test_plan_uncovered_is_none_without_a_ready_plan():
+    """A non-ready disposition publishes no coverage; a run from before the gate records
+    None, never 0."""
+    non_ready = [
+        {
+            "event": "stage.completed",
+            "node_id": "plan_gate",
+            "properties": {"context_updates": {"plan_status": "redundant", "plan_uncovered": 0}},
+        }
+    ]
+    assert summarize("R1", [], non_ready, workflow="ralph").plan_uncovered is None
+    assert summarize("R1", [], [], workflow="ralph").plan_uncovered is None
+
+
+def test_plan_uncovered_keeps_the_parse_failure_sentinel():
+    """-1 is a coverage parse failure, distinct from None (not measured) and 0 (all covered),
+    whether it arrives as a number or a digit string."""
+    for value in (-1, "-1"):
+        events = [
+            {
+                "event": "stage.completed",
+                "node_id": "plan_gate",
+                "properties": {"context_updates": {"plan_status": "ready", "plan_uncovered": value}},
+            }
+        ]
+        assert summarize("R1", [], events, workflow="ralph").plan_uncovered == -1
+
+
+def test_the_last_ready_plan_gate_visit_wins():
+    """A repair turn re-validates; the plan that went forward is the last ready one."""
+    events = [
+        {
+            "event": "stage.completed",
+            "node_id": "plan_gate",
+            "properties": {"context_updates": {"plan_status": "ready", "plan_uncovered": 3}},
+        },
+        {
+            "event": "stage.completed",
+            "node_id": "plan_gate",
+            "properties": {"context_updates": {"plan_status": "ready", "plan_uncovered": 0}},
+        },
+    ]
+    assert summarize("R1", [], events, workflow="ralph").plan_uncovered == 0
