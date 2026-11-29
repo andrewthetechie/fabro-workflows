@@ -6,9 +6,10 @@ its card. Hover is each mark's `<title>`, which every browser shows as a tooltip
 over a hit area wider than the mark.
 
 Colour is by role, not by hex: marks use `var(--s1)`..`var(--s8)`, the
-categorical slots `metrics.html` defines for the page's dark surface (validated
-with the dataviz palette checker against `#0f172a`: every adjacent pair clears the
-CVD and normal-vision floors). Slots are assigned per entity in fixed order and
+categorical slots `static/app.css` defines, one set per theme (validated with the
+dataviz palette checker against each theme's surface: every adjacent pair clears the
+CVD and normal-vision floors; the light set's four low-contrast slots are covered by
+the table under each chart). Slots are assigned per entity in fixed order and
 never cycled. Text never wears a series colour.
 
 Mark specs: columns and bars at most 24px thick with a 4px rounded data end and a
@@ -24,11 +25,12 @@ from dataclasses import dataclass
 from markupsafe import Markup, escape
 
 WIDTH = 640
-SURFACE = "#0f172a"  # slate-900, the card surface
-GRID = "#1e293b"  # slate-800
-AXIS_TEXT = "#94a3b8"  # slate-400
-VALUE_TEXT = "#cbd5e1"  # slate-300
-FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
+# Roles from `static/app.css`, so a chart follows the page's light or dark theme.
+SURFACE = "var(--surface)"
+GRID = "var(--grid)"
+AXIS_TEXT = "var(--muted)"
+VALUE_TEXT = "var(--ink-2)"
+FONT = 'font-family="system-ui, -apple-system, sans-serif"'
 
 
 @dataclass(frozen=True)
@@ -41,12 +43,10 @@ class Series:
 def legend(series: Sequence[Series]) -> Markup:
     """An HTML legend: a swatch beside plain text, one item per series."""
     items = "".join(
-        f'<span class="inline-flex items-center gap-1.5">'
-        f'<span class="inline-block h-2.5 w-2.5 rounded-sm" style="background:var(--s{s.slot})"></span>'
-        f"{escape(s.name)}</span>"
+        f'<span><i style="background:var(--s{s.slot})"></i>{escape(s.name)}</span>'
         for s in series
     )
-    return Markup(f'<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">{items}</div>')
+    return Markup(f'<div class="legend">{items}</div>')
 
 
 def line_chart(
@@ -160,8 +160,11 @@ def bars(
 ) -> Markup:
     """Horizontal bars, one series, value at the tip. `items` are (label, value, value text)."""
     if not items:
-        return Markup('<p class="text-sm text-slate-500">Nothing in this window.</p>')
-    label_w, right, top = 210, 64, 4
+        return Markup('<p class="empty">Nothing in this window.</p>')
+    label_w, top = 210, 4
+    # Room for the longest value text at the tip of the longest bar: about 7px a
+    # character at 12px type, so "4.8 h, 2 runs" is never cut off.
+    right = max(64, max(len(text) for _, _, text in items) * 7 + 12)
     plot_w = WIDTH - label_w - right
     height = top * 2 + row * len(items)
     peak = max(value for _, value, _ in items) or 1
@@ -191,7 +194,7 @@ def bars(
 def _svg_open(height: int, label: str) -> str:
     return (
         f'<svg viewBox="0 0 {WIDTH} {height}" width="100%" role="img" aria-label="{escape(label)}"'
-        ' preserveAspectRatio="xMidYMid meet" class="block">'
+        ' preserveAspectRatio="xMidYMid meet">'
     )
 
 

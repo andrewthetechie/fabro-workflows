@@ -149,19 +149,17 @@ def test_metrics_page_shows_the_hygiene_rulings_and_lists_the_ruled_merges(clien
     )
 
     def rendered(label: str, value: int) -> str:
-        return (f'<td class="py-1.5 text-slate-400">{label}</td>'
-                f'<td class="py-1.5 text-right text-slate-200">{value}</td></tr>')
+        return f'<td>{label}</td><td class="num">{value}</td></tr>'
 
     html = client.get("/metrics?from=2026-10-06&to=2026-10-06&weeks=2").text
     for label, value in zip(labels, (3, 1, 0, 1, 1)):  # cleared: 2 in round 1 and 1 in round 2
         assert rendered(label, value) in html, label
     # One row: the repository, a link to the PR, the run that ruled, and the hits it cleared.
-    link = '<td class="whitespace-nowrap px-4 py-3"><a class="text-sky-400 hover:underline"'
     cells = (
-        f'<tr>{link} href="https://github.com/{REPO}">{REPO}</a></td>',
-        f'{link} href="https://github.com/{REPO}/pull/5">#5</a></td>',
-        '<td class="whitespace-nowrap px-4 py-3 font-mono text-[0.85em]">R1</td>',
-        '<td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">3</td></tr>',
+        f'<tr><td class="nowrap"><a href="https://github.com/{REPO}">{REPO}</a></td>',
+        f'<td class="nowrap"><a href="https://github.com/{REPO}/pull/5">#5</a></td>',
+        '<td class="nowrap id">R1</td>',
+        '<td class="num nowrap">3</td></tr>',
     )
     assert re.search(r"\s*".join(re.escape(cell) for cell in cells), html)
 

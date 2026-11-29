@@ -51,6 +51,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 import uvicorn
@@ -75,7 +76,19 @@ from .disk import DiskGate
 from .fabro import FabroClient, FabroError, RunNotStarted
 from .inventory import InventoryPoller
 from .lease import Lease, LeaseConflict, LeaseStore
-from .probe import RunProbe
+from .probe import RunProbe, RunProgress
+from .progress import (
+    PHASE_NAMES,
+    PHASES,
+    RALPH_WORKFLOWS,
+    Estimate,
+    PastRun,
+    activity,
+    estimate_ralph,
+    estimate_remaining,
+    past_runs,
+    typical,
+)
 from .queue import (
     QueueItem,
     RepoStatus,
@@ -292,6 +305,7 @@ def build_app(
     templates.env.filters["duration"] = humanise_duration
     templates.env.filters["compact_ts"] = compact_timestamp
     templates.env.filters["tokens"] = format_tokens
+    templates.env.filters["rough"] = rough_duration
     # A global rather than a filter: it takes the page's whole sort state, not a
     # value being formatted.
     templates.env.globals["sort_link"] = _sort_link
@@ -342,9 +356,8 @@ def build_app(
 
     app = FastAPI(title="fabro coder scheduler", version=__version__, lifespan=lifespan)
 
-    # The prebuilt Tailwind stylesheet the pages link. It is committed (see
-    # build-css.sh) so the runtime image needs no node and viewers are never
-    # dependent on a CDN.
+    # The hand-written stylesheet the pages link. Served from the package, so there
+    # is no build step and viewers never depend on a CDN.
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     def current_queue() -> tuple[list[QueueItem], datetime]:
@@ -376,6 +389,68 @@ def build_app(
             )
             for pool in config.coder_pools
         ]
+
+    def waiting_counts(now: datetime) -> dict[str, dict[str, LabelTally]]:
+        """Each schedulable repo's `agent-held` and `agent-stuck` counts (issue #95).
+
+        A count never read is `None`, and one not confirmed for several polls is `old`:
+        neither may read as a current zero.
+        """
+        stored = store.label_counts()
+        limit = timedelta(seconds=max(COUNT_OLD_FLOOR_SECONDS, config.github_poll_seconds * 5))
+
+        def tally(repo: str, label: str) -> LabelTally:
+            row = stored.get((repo, label))
+            if row is None:
+                return LabelTally(count=None, old=False, url=_label_url([repo], label))
+            return LabelTally(
+                count=int(row["count"]),
+                old=now - datetime.fromisoformat(row["fetched_at"]) > limit,
+                url=_label_url([repo], label),
+            )
+
+        return {
+            repo.name: {
+                "held": tally(repo.name, github.HELD_LABEL),
+                "stuck": tally(repo.name, github.STUCK_LABEL),
+            }
+            for repo in config.schedulable_repos()
+        }
+
+    def estimate_for(
+        lease: Lease,
+        progress: RunProgress | None,
+        now: datetime,
+        past: Sequence[PastRun],
+    ) -> Estimate:
+        """Time left for one leased run, from whichever model fits its workflow."""
+        if lease.target_kind != "issue":
+            return Estimate(None, basis="No estimate for this kind of run")
+        elapsed = now - lease.dispatched_at
+        if lease.workflow in RALPH_WORKFLOWS:
+            if progress is None or progress.error or progress.stage_name is None:
+                return Estimate(None, basis="The run has not been read yet")
+            return estimate_ralph(
+                progress.tasks,
+                progress.spent,
+                progress.phase,
+                typical(past, lease.repo, lease.workflow),
+            )
+        completed = progress.tasks_completed if progress else None
+        remaining = estimate_remaining(
+            elapsed,
+            completed,
+            progress.tasks_total if progress else None,
+            store.avg_run_duration(lease.repo),
+        )
+        return Estimate(
+            remaining,
+            overdue=remaining is not None and remaining <= timedelta(0),
+            basis=(
+                "This run's pace per Task" if completed
+                else "The average run on this repo"
+            ),
+        )
 
     def disk_state() -> dict[str, object] | None:
         """The dispatch disk gate's last sample (issue #51), or None when unwired.
@@ -552,9 +627,15 @@ def build_app(
         visible in the logs, which means an ssh session to answer a question the
         service already knows.
         """
-        return [_repo_status_payload(status) for status in repo_statuses(
-            config.schedulable_repos(), store
-        )]
+        waiting = waiting_counts(datetime.now(UTC))
+        return [
+            {
+                **_repo_status_payload(status),
+                "held": waiting[status.name]["held"].count,
+                "stuck": waiting[status.name]["stuck"].count,
+            }
+            for status in repo_statuses(config.schedulable_repos(), store)
+        ]
 
     @app.get("/api/pools")
     def api_pools() -> list[dict[str, object]]:
@@ -1213,25 +1294,38 @@ def build_app(
             for issue in store.held_issues()
         ]
 
-        # Time-left estimate per leased run (feature: ETA). Most-specific wins: the
-        # sandbox subtask rate when decomposition has made progress, else the repo's
-        # own historical average netted against elapsed time. One `avg_run_duration`
-        # per repo with a running item — a handful of rows, same order as the rest
-        # of the page's reads.
+        # One card of facts per configured instance: its lease, what the probe last
+        # saw of the run, and the estimate of the time left. Read from the probe's cache,
+        # so a page load does no API or socket work.
         snapshots = {lease.run_id: probe.snapshot(lease.run_id) for lease in active}
-        avg_by_repo = {lease.repo for lease in active}
-        avg_duration = {
-            repo: store.avg_run_duration(repo) for repo in avg_by_repo
-        }
-        eta: dict[str, timedelta | None] = {}
-        for lease in active:
-            prog = snapshots.get(lease.run_id)
-            elapsed = now - lease.dispatched_at
-            eta[lease.run_id] = estimate_remaining(
-                elapsed,
-                prog.tasks_completed if prog else None,
-                prog.tasks_total if prog else None,
-                avg_duration.get(lease.repo),
+        past = past_runs(store.ralph_stage_rows()) if active else []
+        slots = []
+        for state in pools:
+            lease = state.lease
+            progress = snapshots.get(lease.run_id) if lease else None
+            slots.append(
+                {
+                    "pool": state,
+                    "host": box_host(config.box_health, state.coder_pool),
+                    "progress": progress,
+                    "estimate": estimate_for(lease, progress, now, past) if lease else None,
+                    "activity": activity(progress.stage_name) if progress else None,
+                    "current": next(
+                        (t for t in progress.tasks if t.state in ("working", "reviewing")),
+                        None,
+                    ) if progress else None,
+                }
+            )
+
+        waiting = waiting_counts(now)
+        totals = {}
+        for key, label in (("held", github.HELD_LABEL), ("stuck", github.STUCK_LABEL)):
+            tallies = [repo[key] for repo in waiting.values()]
+            known = [t.count for t in tallies if t.count is not None]
+            totals[key] = LabelTally(
+                count=sum(known) if known else None,
+                old=any(t.old or t.count is None for t in tallies),
+                url=_label_url([repo.name for repo in config.schedulable_repos()], label),
             )
 
         return templates.TemplateResponse(
@@ -1239,27 +1333,22 @@ def build_app(
             "queue.html",
             {
                 "items": items,
+                # The rule that placed each item (`queue.rank_tier`), same order.
+                "tiers": [rank_tier(item, config.starvation_ceiling) for item in items],
                 "repos": statuses,
                 "leases": active,
-                # Rich `PoolState`s, not the pool names: the page needs the drain
-                # flag and the lease to draw both the status and the controls.
-                "pools": pool_states(),
-                # Which local inference host each pool runs on, from SCHEDULER_BOX_HEALTH:
-                # two slots of one box show the same host (two-slot boxes D1).
-                "box_hosts": {
-                    pool: box_host(config.box_health, pool) for pool in config.coder_pools
-                },
+                "slots": slots,
+                "phases": PHASES,
+                "phase_names": PHASE_NAMES,
+                # Issue #95: the issues out of the queue under `agent-held` and
+                # `agent-stuck`, per repo and in total.
+                "waiting": waiting,
+                "totals": totals,
                 "now": now,
                 "ceiling": config.starvation_ceiling,
                 "poll_seconds": config.github_poll_seconds,
                 "token_configured": token_configured,
                 "dispatching": dispatcher is not None,
-                # The live task/stage view for each leased run, read from the
-                # probe's cache so a page load does no API or socket work.
-                "run_progress": snapshots,
-                # Estimated wall time left for each leased run, `None` when there
-                # is nothing to extrapolate from (render "—").
-                "eta": eta,
                 "run_probe_seconds": config.run_probe_seconds,
                 # `Starvation` in the CONTEXT.md sense — zero queue items across
                 # every schedulable repo — which is not the starvation *ceiling*.
@@ -1450,31 +1539,42 @@ def _detail_charts(card: scorecard.Scorecard) -> dict[str, object]:
     }
 
 
-def estimate_remaining(
-    elapsed: timedelta,
-    tasks_completed: int | None,
-    tasks_total: int | None,
-    repo_avg: timedelta | None,
-) -> timedelta | None:
-    """How much longer a running run is likely to take, or `None` unknown.
+# A label count unconfirmed for longer than this (or five polls) is shown as old.
+COUNT_OLD_FLOOR_SECONDS = 600
 
-    Two estimates, most-specific wins. When the sandbox has decomposed the issue
-    and at least one task is done, the rate so far (elapsed per completed task)
-    is projected over the tasks still to go — "how long they've taken so far",
-    per the feature. Before decomposition, or with zero completed, the repo's own
-    historical average run (from `run_history`) nets out against the time already
-    spent. Both return `None` when there is nothing to extrapolate from; the page
-    renders "—", never a made-up number.
-    """
-    if tasks_total is not None and tasks_completed and tasks_completed > 0:
-        if tasks_total <= 0 or tasks_completed > tasks_total:
-            return None
-        per_task = elapsed / tasks_completed
-        return per_task * (tasks_total - tasks_completed)
-    if repo_avg is not None:
-        remaining = repo_avg - elapsed
-        return remaining if remaining > timedelta(0) else timedelta(0)
-    return None
+
+@dataclass(frozen=True)
+class LabelTally:
+    """Open issues under one label, and where to read them on GitHub."""
+
+    count: int | None  # `None`: never read, which is not zero
+    old: bool
+    url: str
+
+
+def _label_url(repos: Sequence[str], label: str) -> str:
+    """GitHub's issue list for `label`: one repo's own page, or a search across several."""
+    if len(repos) == 1:
+        query = urlencode({"q": f"is:issue is:open label:{label}"})
+        return f"https://github.com/{repos[0]}/issues?{query}"
+    terms = " ".join(f"repo:{repo}" for repo in repos)
+    query = urlencode({"q": f"is:issue is:open label:{label} {terms}", "type": "issues"})
+    return f"https://github.com/search?{query}"
+
+
+def rough_duration(delta: timedelta) -> str:
+    """An estimate's own precision: `2h 10m`, `45m`, `under 5m`. Never seconds."""
+    minutes = int(delta.total_seconds() // 60)
+    if minutes < 5:
+        return "under 5m"
+    minutes = 5 * round(minutes / 5)
+    hours, minutes = divmod(minutes, 60)
+    if hours >= 24:
+        days, hours = divmod(hours, 24)
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    return f"{minutes}m"
 
 
 def format_tokens(count: int | None, short: bool = True) -> str:

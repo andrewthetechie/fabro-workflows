@@ -25,7 +25,16 @@ from datetime import UTC, datetime
 import httpx
 
 from .config import RepoConfig
-from .github import REQUEST_TIMEOUT_SECONDS, GitHubError, add_label, fetch_issues, remove_label
+from .github import (
+    HELD_LABEL,
+    REQUEST_TIMEOUT_SECONDS,
+    STUCK_LABEL,
+    GitHubError,
+    add_label,
+    count_label,
+    fetch_issues,
+    remove_label,
+)
 from .precheck import release_blocked
 from .remainder import promote_remainders
 from .sharpen import reconcile_repo
@@ -114,6 +123,37 @@ class InventoryPoller:
             log.exception("inventory: %s: unexpected failure", repo.name)
             self._note_failure(repo.name, f"unexpected error: {exc}")
         self._promote(repo)
+        # After the promotions, so a child promoted on this poll is not still counted.
+        self._count_waiting(repo)
+
+    def _count_waiting(self, repo: RepoConfig) -> None:
+        """Count the open `agent-held` and `agent-stuck` issues (issue #95).
+
+        **Never raises**, and a failure keeps the last count rather than marking the
+        inventory stale: the queue itself is fine. The page shows a count that has not
+        been confirmed for a while as old.
+        """
+        for label in (HELD_LABEL, STUCK_LABEL):
+            try:
+                stored = self._store.label_counts().get((repo.name, label))
+                result = count_label(
+                    repo.name,
+                    label,
+                    self._token,
+                    stored["etag"] if stored else None,
+                    client=self._client,
+                )
+                now = datetime.now(UTC)
+                if result.count is None:
+                    self._store.touch_label_count(repo.name, label, now)
+                else:
+                    self._store.set_label_count(
+                        repo.name, label, result.count, result.etag, now
+                    )
+            except Exception as exc:  # noqa: BLE001 - see the docstring
+                log.warning(
+                    "inventory: %s %s count failed: %s", repo.name, label, exc
+                )
 
     def _promote(self, repo: RepoConfig) -> None:
         """Promote held work, close finished parents and release spent holds (ADR 0011 D6,

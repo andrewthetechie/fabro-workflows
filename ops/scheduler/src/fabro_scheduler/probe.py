@@ -3,14 +3,14 @@
 The queue page's "Coder instances" table shows two live facts about a running
 run that fabro's run projection does not carry directly on the page render:
 
-* the number of tasks the issue was decomposed into (`/tmp/fabro/tasks.json` —
-  the same datum `ops/fabro-run-status.sh` reads), and
+* the run's Task list and each Task's state (`/tmp/fabro/tasks.json`; see
+  `progress.py` for the two conventions), and
 * the workflow stage currently in progress (`review_merge.validate` etc.), linked
   to `.../runs/{id}/stages/{node}@{visit}`.
 
 Both are read through the fabro API — the current stage from `GET /runs/{id}/
-/stages`, the task count from `GET /runs/{id}/sandbox/file?path=/tmp/fabro/
-tasks.json` and its sibling `task_index`. The endpoint survives the fabro version
+/stages`, the Task list from `GET /runs/{id}/sandbox/file?path=/tmp/fabro/
+tasks.json` and, for a list with no statuses, its sibling `task_index`. The endpoint survives the fabro version
 change (identical in 0.354 and 0.362), so this is the one channel that works on
 both; it replaces an earlier design that `docker exec`'d into the sandbox over
 the mounted Docker socket, which the scheduler no longer has (H6,
@@ -44,8 +44,8 @@ carries them into `run_history`, and `collector` reads them from SQLite.
 
 Interval guidance: stages last tens of seconds to minutes each, so a 30-second
 beat keeps the display visibly current while making only ~4 API calls per beat
-(one for the run status, one for the stage list, two for the sandbox files), one per leased coder
-instance and there are at most four. That is a rounding error on a localhost
+per leased coder instance (the stage list, the run status, and one or two sandbox
+files), and there are at most four instances. That is a rounding error on a localhost
 fabro API.
 """
 
@@ -61,6 +61,7 @@ from datetime import UTC, datetime
 
 from .fabro import FabroClient, status_kind
 from .lease import LeaseStore
+from .progress import Spent, Task, has_statuses, parse_tasks, phase_of, time_spent
 from .reconcile import TERMINAL
 
 log = logging.getLogger(__name__)
@@ -77,7 +78,9 @@ class RunProgress:
     `stage_name`/`stage_visit` are the current stage's node_id and visit
     (`review_merge.validate` / `1`); the page links to
     `.../stages/{stage_name}@{stage_visit}`. `tasks_total` is the decomposed-task
-    count or `None` when the sandbox is not ready or not reachable.
+    count or `None` when the sandbox is not ready or not reachable. `tasks` is the same
+    list one entry per Task, `phase` the step the current stage belongs to, and `spent`
+    the stage list's wall time by estimate part (`progress.time_spent`).
     """
 
     run_id: str
@@ -88,6 +91,9 @@ class RunProgress:
     tasks_total: int | None  # the decomposed-task count; can grow with extra review
     fetched_at: datetime
     error: str | None = None
+    tasks: tuple[Task, ...] = ()
+    phase: str | None = None
+    spent: Spent = Spent()
 
 
 class RunProbe:
@@ -145,7 +151,7 @@ class RunProbe:
 
         for lease in active:
             try:
-                progress = self._probe(lease.run_id)
+                progress = self._probe(lease.run_id, lease.workflow)
             except Exception as exc:  # noqa: BLE001 - one run must not block the beat
                 log.warning("run-probe: %s: %s", lease.run_id, exc)
                 progress = RunProgress(
@@ -161,11 +167,12 @@ class RunProbe:
             with self._lock:
                 self._snapshots[lease.run_id] = progress
 
-    def _probe(self, run_id: str) -> RunProgress:
-        stage_name, stage_visit, status = self._current_stage(run_id)
-        completed, total = None, None
+    def _probe(self, run_id: str, workflow: str) -> RunProgress:
+        stages = self._fabro.get_stages(run_id) if self._fabro is not None else []
+        stage_name, stage_visit, status = self._current_stage(stages)
+        completed, total, tasks = None, None, ()
         if self._run_is_live(run_id):
-            completed, total, sources = self._task_progress(run_id)
+            completed, total, sources, tasks = self._task_progress(run_id)
             self._record_task_sources(run_id, sources)
         return RunProgress(
             run_id=run_id,
@@ -175,6 +182,9 @@ class RunProbe:
             tasks_completed=completed,
             tasks_total=total,
             fetched_at=datetime.now(UTC),
+            tasks=tasks,
+            phase=phase_of(workflow, stage_name),
+            spent=time_spent(workflow, stages),
         )
 
     def _run_is_live(self, run_id: str) -> bool:
@@ -188,13 +198,14 @@ class RunProbe:
             return False
         return status_kind(self._fabro.get_run(run_id)) not in TERMINAL
 
-    def _current_stage(self, run_id: str) -> tuple[str | None, int | None, str | None]:
+    def _current_stage(
+        self, stages: list[dict]
+    ) -> tuple[str | None, int | None, str | None]:
         """The most recent not-finished stage: in progress if any, else the last.
 
         A run spends a moment between stages with none marked `running`, so the
         fallback (last by `started_at`) keeps the column from flickering to "—".
         """
-        stages = self._fabro.get_stages(run_id) if self._fabro is not None else []
         if not stages:
             return None, None, None
         running = [s for s in stages if s.get("status") == "running"]
@@ -207,13 +218,16 @@ class RunProbe:
             current.get("status"),
         )
 
-    def _task_progress(self, run_id: str) -> tuple[int | None, int | None, Counter[str]]:
-        """`(completed, total, sources)` from the sandbox, `(None, None, Counter())` pre-decompose.
+    def _task_progress(
+        self, run_id: str
+    ) -> tuple[int | None, int | None, Counter[str], tuple[Task, ...]]:
+        """`(completed, total, sources, tasks)`, all empty before there is a Task list.
 
         `total` is the length of `tasks.json` — the authority on the task list, so
-        it reflects any growth from an extra review. `completed` is `task_index −
-        1` (fabro bumps the index after a task is selected), clamped to `[0, total]`
-        so a consolidation that shrinks the list never shows a nonsense fraction.
+        it reflects any growth from an extra review. `completed` counts the Tasks
+        marked `passed` when the list carries statuses (`ralph`, `ralph-v2`), and
+        otherwise comes from `task_index` (`backlog`, which bumps it as a Task is
+        selected, so `index - 1` are done); `task_index` is read only then.
         `sources` counts the same list by each Task's `source` field, which is what
         the scorecard's "Tasks by source" line wants and what `_record_task_sources`
         carries to the release. Both files are read through the fabro API by absolute
@@ -222,30 +236,35 @@ class RunProbe:
         `tasks.json`, or a `tasks.json` that is not a JSON array reads as "—" and an
         empty Counter.
         """
+        nothing: tuple[None, None, Counter[str], tuple[Task, ...]] = (
+            None, None, Counter(), ()
+        )
         if self._fabro is None:
-            return None, None, Counter()
+            return nothing
         raw_tasks = self._fabro.read_sandbox_file(run_id, "/tmp/fabro/tasks.json")
         if raw_tasks is None:
-            return None, None, Counter()  # not found, or no active sandbox: decompose not done
+            return nothing  # not found, or no active sandbox: no Task list yet
         try:
-            tasks = json.loads(raw_tasks)
+            raw = json.loads(raw_tasks)
         except ValueError:
-            return None, None, Counter()
-        if not isinstance(tasks, list):
-            return None, None, Counter()
-        total = len(tasks)
+            return nothing
+        if not isinstance(raw, list):
+            return nothing
         sources = Counter(
             str(task.get("source") or "unknown")
-            for task in tasks
+            for task in raw
             if isinstance(task, Mapping)
         )
-        raw_index = self._fabro.read_sandbox_file(run_id, "/tmp/fabro/task_index")
-        try:
-            index = int((raw_index or "").strip())
-        except ValueError:
-            index = 0
-        completed = max(min(index - 1, total), 0)
-        return completed, total, sources
+        index = 0
+        if not has_statuses(raw):
+            raw_index = self._fabro.read_sandbox_file(run_id, "/tmp/fabro/task_index")
+            try:
+                index = int((raw_index or "").strip())
+            except ValueError:
+                index = 0
+        tasks = parse_tasks(raw, index)
+        completed = sum(1 for task in tasks if task.state == "passed")
+        return completed, len(raw), sources, tasks
 
     def _record_task_sources(self, run_id: str, sources: Mapping[str, int]) -> None:
         """Hand the live Task-source counts to the lease, once per change.

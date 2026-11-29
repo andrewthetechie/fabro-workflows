@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fabro_scheduler.app import estimate_remaining
+from fabro_scheduler.progress import estimate_remaining
 
 
 def test_subtask_rate_projects_over_remaining_tasks():

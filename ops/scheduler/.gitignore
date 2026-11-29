@@ -5,5 +5,5 @@ __pycache__/
 .pytest_cache/
 *.pyc
 
-# Dev-only Tailwind build (see package.json). Never in the deploy image.
+# Left behind in checkouts from the retired Tailwind build (removed 2026-11-29).
 node_modules/

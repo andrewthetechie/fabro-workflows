@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} &middot; fabro scheduler</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="masthead">
+  <span class="brand">Fabro scheduler</span>
+  {% include "_nav.html" with context %}
+  {% block status %}{% endblock %}
+</header>
+<main class="{% block width %}page{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

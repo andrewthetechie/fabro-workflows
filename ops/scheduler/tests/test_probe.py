@@ -383,3 +383,43 @@ def test_a_released_lease_stops_being_written(tmp_path):
     probe.tick()
 
     assert probe._sources_written == {}
+
+
+# --- ralph's Task statuses ----------------------------------------------------------
+
+
+def test_probe_counts_a_ralph_list_by_status_and_does_not_read_the_index(tmp_path):
+    store = Store(tmp_path / "scheduler.db")
+    LeaseStore(store).acquire(
+        Lease(
+            coder_pool="coders-a",
+            repo="andrewthetechie/writers-app",
+            issue_number=42,
+            run_id="01MRUN",
+            dispatched_at=datetime.now(UTC),
+            workflow="ralph-v2",
+        )
+    )
+    fabro = FakeFabro(
+        stages=[
+            {"node_id": "plan", "status": "succeeded", "started_at": "t1", "wall_time_ms": 60000},
+            {"node_id": "task_review", "status": "running", "started_at": "t2", "wall_time_ms": 30000},
+        ],
+        # The index lags in ralph-v2: `record` writes it before the review decides.
+        files={
+            TASKS: '[{"id":"t1","status":"passed"},{"id":"t2","status":"passed"},'
+            '{"id":"t3","title":"third","status":"reviewing"}]',
+            INDEX: "1",
+        },
+    )
+
+    probe = RunProbe(fabro, LeaseStore(store))
+    probe.tick()
+
+    snap = probe.snapshot("01MRUN")
+    assert (snap.tasks_completed, snap.tasks_total) == (2, 3)
+    assert [task.state for task in snap.tasks] == ["passed", "passed", "reviewing"]
+    assert snap.phase == "build"
+    assert snap.spent.plan.total_seconds() == 60
+    assert snap.spent.build.total_seconds() == 30
+    assert INDEX not in fabro.reads

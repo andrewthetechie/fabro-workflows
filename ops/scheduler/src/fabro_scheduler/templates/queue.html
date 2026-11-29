@@ -1,488 +1,259 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The data behind this page is refreshed every {{ poll_seconds }}s, so the page
-     is refreshed on the same beat. A plain GET: this page has no state to lose. -->
-<meta http-equiv="refresh" content="{{ poll_seconds }}">
-<title>fabro coder scheduler &middot; queue</title>
-<link rel="stylesheet" href="/static/app.css">
-</head>
-<body class="min-h-screen bg-slate-950 text-slate-200 antialiased">
-
-<div class="mx-auto w-full px-4 py-6 sm:px-8 sm:py-8">
-
+{% extends "_base.html" %}
 {% set here = 'queue' %}
-{% include "_nav.html" with context %}
 
-<h1 class="mt-6 text-xl font-semibold text-slate-100">Queue</h1>
-<p class="mt-1 mb-6 max-w-prose text-sm leading-6 text-slate-400">
-  Dispatch order: an operator override first, then anything past the
-  <strong class="font-medium text-slate-200">Starvation ceiling</strong> ({{ ceiling|duration }}, oldest first), then
-  repo priority (smaller is more urgent), then issue number.
-  GitHub is polled every {{ poll_seconds }}s; this page follows it.
-  {% if dispatching %}
-    The scheduler dispatches on its own while a coder instance is free.
-  {% else %}
-    <strong class="font-medium text-red-400">Automatic dispatch is off in this process</strong> &mdash; nothing starts
-    on its own, and <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">POST /api/dispatch-once</code> is the only way work begins.
-  {% endif %}
-  Buttons here write immediately; there is no authentication, so anyone on the LAN
-  can press them.
-</p>
-<p class="mt-1 mb-6 max-w-prose text-sm leading-6 text-slate-400">
-  <strong class="font-medium text-slate-200">Order</strong> &mdash; drag a row (&#9776;) or use the
-  <span class="text-slate-200">&#8593; / &#8595;</span> buttons to move an item one place, or
-  <span class="text-slate-200">&#8649;</span> to jump it to the very top. Reordering keeps the exact
-  order you set: items you place sort ahead of ones you have not touched, and a newly
-  arrived issue lands at the bottom in auto order until you move it.
-  <strong class="font-medium text-slate-200">ETA</strong> on a running instance is a guess from the
-  subtask rate, or the repo's own average run; it is not a promise.
-</p>
+{% block title %}Queue{% endblock %}
 
+{% block head %}
+{# The data behind this page is refreshed every poll. With scripting on, the script at the
+   end swaps the new content in without a reload, so a drag or an opened section survives;
+   without it, this is the refresh. #}
+<noscript><meta http-equiv="refresh" content="{{ poll_seconds }}"></noscript>
+{% endblock %}
+
+{% macro issue_link(repo, number, kind='issues') -%}
+<a href="https://github.com/{{ repo }}/{{ kind }}/{{ number }}">{{ repo.split('/')[-1] }} #{{ number }}</a>
+{%- endmacro %}
+
+{% macro run_link(run_id, short=false) -%}
+<a class="id" href="{{ fabro_ui_url }}/runs/{{ run_id }}" title="{{ run_id }}">{{ run_id|truncate(10, True, '') if short else run_id }}</a>
+{%- endmacro %}
+
+{% macro tally(t) -%}
+{%- if t.count is none -%}<span class="muted" title="Not read from GitHub yet">unknown</span>
+{%- else -%}<a href="{{ t.url }}">{{ t.count }}</a>{% if t.old %}<span class="warn" title="Not confirmed recently"> ?</span>{% endif %}
+{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<h1 class="visually-hidden">Queue</h1>
+<p id="note" hidden class="notice bad" role="alert"></p>
+<div id="live">
+
+{# ---- what is wrong, only when something is ---- #}
 {% if not token_configured %}
-<div class="mb-6 rounded-md border border-red-900/70 bg-red-950 px-4 py-3 text-sm text-red-200">
-  <strong>GITHUB_TOKEN is not set.</strong> The inventory cannot be refreshed,
-  so this page shows only whatever the cache already held.
-</div>
+<p class="notice bad"><strong>GITHUB_TOKEN is not set.</strong> The inventory cannot be refreshed,
+  so this page shows only what the cache already held.</p>
 {% endif %}
-
-<p id="note" hidden class="mb-6 rounded-md border border-red-900/70 bg-red-950 px-4 py-3 text-sm text-red-200"></p>
-
-<div class="mb-6 rounded-md border px-4 py-3 text-sm {% if starvation %}border-red-900/70 bg-red-950 text-red-200{% else %}border-emerald-900/70 bg-emerald-950 text-emerald-200{% endif %}">
-  {% if starvation %}
-    <p><strong>Starvation</strong> &mdash; no queue item in any schedulable repo.
-       The factory has no work to pick up.</p>
-  {% else %}
-    <p>{{ items|length }} queue item{{ '' if items|length == 1 else 's' }} waiting
-       across {{ repos|length }} schedulable repo{{ '' if repos|length == 1 else 's' }}.</p>
-  {% endif %}
-  {% for repo in repos if repo.stale %}
-    <p class="mt-1 text-amber-300">
-      stale: <strong>{{ repo.name }}</strong> keeps its last known items
-      {%- if repo.last_success_at %} (last good fetch {{ (now - repo.last_success_at)|duration }} ago){% endif %}
-      &mdash; <span class="text-slate-500">{{ repo.last_error }}</span>
-    </p>
-  {% endfor %}
+{% if not dispatching %}
+<p class="notice bad"><strong>Automatic dispatch is off in this process.</strong> Nothing starts on
+  its own; <code>POST /api/dispatch-once</code> is the only way work begins.</p>
+{% endif %}
+{% if peak.configured and peak.blocking %}
+<div class="notice warn actions">
+  <p><strong>Paused for peak hours</strong> until {{ peak.until[11:16] }} UTC
+    ({{ (peak_status.until - now)|duration }} from now). Runs already on a box keep running.</p>
+  <form class="control" method="post" action="/api/peak/override"
+        data-confirm="Dispatch through peak hours? Hosted stages cost double credits until you restore the block.">
+    <button type="submit">Override: dispatch during peak hours</button>
+  </form>
 </div>
-
-{% if peak.configured %}
-{# The provider's peak hours (peak.py): no new dispatch from the lead before a window
-   until it closes. The override is one global switch that stays on until restored. #}
-<div class="mb-6 rounded-md border px-4 py-3 text-sm {% if peak.blocking %}border-amber-700/60 bg-amber-950 text-amber-100{% elif peak.override %}border-red-900/70 bg-red-950 text-red-200{% else %}border-slate-800 bg-slate-900 text-slate-300{% endif %}">
-  <p>
-    {% if peak.blocking %}
-      <strong class="text-amber-200">Peak hours &mdash; dispatch paused</strong> until
-      {{ peak.until[11:16] }} UTC ({{ (peak_status.until - now)|duration }} from now).
-      Runs already on a box keep running.
-    {% elif peak.in_block and peak.override %}
-      <strong>Peak hours, override on &mdash; dispatching</strong> at peak credit rates until
-      {{ peak.until[11:16] }} UTC ({{ (peak_status.until - now)|duration }} from now).
-    {% elif peak.override %}
-      <strong>Peak-hours override is on</strong> &mdash; the next window
-      {%- if peak.next_block %} ({{ peak.next_block[:10] }} {{ peak.next_block[11:16] }} UTC){% endif %} will not pause dispatch.
-    {% else %}
-      <strong class="font-medium text-slate-200">Peak hours</strong> &mdash; dispatch pauses next at
-      {%- if peak.next_block %} {{ peak.next_block[:10] }} {{ peak.next_block[11:16] }} UTC ({{ (peak_status.next_block - now)|duration }} from now){% else %} no time in the coming week{% endif %}.
-    {% endif %}
-    <span class="text-slate-500">Window: <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">{{ peak.spec }}</code>, paused from {{ peak.lead_minutes }} min before it opens.</span>
-  </p>
-  <form class="control mt-2" method="post"
-        action="/api/peak/{{ 'restore' if peak.override else 'override' }}"
-        {% if not peak.override %}data-confirm="Dispatch through peak hours? Hosted stages cost double credits until you restore the block."{% endif %}>
-    <button type="submit" class="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-700">{{ 'Restore peak-hours block' if peak.override else 'Override: dispatch during peak hours' }}</button>
+{% elif peak.configured and peak.override %}
+<div class="notice bad actions">
+  {% if peak.in_block %}
+    <p><strong>Peak hours, override on.</strong> Dispatching at peak credit rates until
+      {{ peak.until[11:16] }} UTC ({{ (peak_status.until - now)|duration }} from now).</p>
+  {% else %}
+    <p><strong>Peak-hours override is on.</strong> The next window
+      {%- if peak.next_block %} ({{ peak.next_block[:10] }} {{ peak.next_block[11:16] }} UTC){% endif %} will not pause dispatch.</p>
+  {% endif %}
+  <form class="control" method="post" action="/api/peak/restore">
+    <button type="submit">Restore peak-hours block</button>
   </form>
 </div>
 {% endif %}
-
-{% if disk %}
-{# The dispatch disk gate (issue #51). Shown always, so "dispatch paused" cannot be
-   mistaken for an idle queue; the dispatch loop samples it every 5 seconds. #}
-<div class="mb-6 rounded-md border px-4 py-3 text-sm {% if disk.gated %}border-amber-700/60 bg-amber-950 text-amber-100{% else %}border-slate-800 bg-slate-900 text-slate-300{% endif %}">
-  <p>
-    {% if disk.gated %}
-      <strong class="text-amber-200">Disk gate &mdash; dispatch paused</strong>:
-      {% if disk.free_gb is not none %}{{ '%.1f'|format(disk.free_gb) }} GB{% else %}free space unknown{% endif %}
-      free{% if disk.path %} on <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">{{ disk.path }}</code>{% endif %},
-      below the <strong>{{ disk.min_free_gb }} GB</strong> minimum. No new coder or background
-      run starts; leases, release and receipt recovery keep running. Resumes at
-      <strong>{{ disk.min_free_gb + disk.hysteresis_gb }} GB</strong>.
-    {% else %}
-      <strong class="font-medium text-slate-200">Disk gate</strong> &mdash; dispatching;
-      {% if disk.free_gb is not none %}{{ '%.1f'|format(disk.free_gb) }} GB{% else %}free space unknown{% endif %}
-      free{% if disk.path %} on <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">{{ disk.path }}</code>{% endif %}
-      (minimum {{ disk.min_free_gb }} GB).
-    {% endif %}
-    {% if disk.error %}<span class="text-slate-500">Unreadable: {{ disk.error }}</span>{% endif %}
-  </p>
-</div>
+{% if disk and disk.gated %}
+<p class="notice warn"><strong>Disk gate: dispatch paused.</strong>
+  {% if disk.free_gb is not none %}{{ '%.1f'|format(disk.free_gb) }} GB{% else %}An unknown amount is{% endif %}
+  free{% if disk.path %} on <code>{{ disk.path }}</code>{% endif %}, below the {{ disk.min_free_gb }} GB minimum.
+  No new run starts; running ones continue. Dispatch resumes at {{ disk.min_free_gb + disk.hysteresis_gb }} GB.
+  {% if disk.error %}Unreadable: {{ disk.error }}{% endif %}</p>
 {% endif %}
-
+{% for repo in repos if repo.stale %}
+<p class="notice warn">The inventory of <strong>{{ repo.name }}</strong> is stale, so its last known items are shown
+  {%- if repo.last_success_at %} (last good fetch {{ (now - repo.last_success_at)|duration }} ago){% endif %}.
+  <span class="muted">{{ repo.last_error }}</span></p>
+{% endfor %}
+{% if starvation %}
+<p class="notice warn"><strong>Starvation:</strong> no queue item in any schedulable repo. The factory has no work to pick up.</p>
+{% endif %}
 {% if blocked_idle %}
-<div class="mb-6 rounded-md border border-amber-700/60 bg-amber-950 px-4 py-3 text-sm text-amber-100">
-  <p><strong class="text-amber-200">Idle worker, queue momentarily blocked</strong> &mdash;
-     {{ idle_pools|join(', ') }} {{ 'are' if idle_pools|length > 1 else 'is' }} free, but every queued issue is from a repo that already
-     has a run in flight. The dispatch loop fills a free box with a second same-repo run rather
-     than idling it, so this is a brief, self-resolving transient: the box clears on the next
-     dispatch tick once a non-running issue is available, or on the ~{{ poll_seconds }}s GitHub
-     poll once the cached running issues drop out of the queue. No action needed.</p>
-  <p class="mt-2 text-amber-200/80">If it persists past a poll, the inventory is likely stale &mdash;
-     check the <strong class="text-amber-200">Repos</strong> table below.</p>
-</div>
+<p class="notice"><strong>Idle worker, queue momentarily blocked.</strong>
+  {{ idle_pools|join(', ') }} {{ 'are' if idle_pools|length > 1 else 'is' }} free, but every queued issue is from a repo that
+  already has a run in flight. The next dispatch tick or the GitHub poll (about {{ poll_seconds }}s) clears this
+  self-resolving state. No action needed. If it stays, check the repos table for a stale inventory.</p>
 {% endif %}
 
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Coder instances</h2>
-{# Every configured pool is listed, so "idle" and "not configured" cannot be
-   confused with each other. `drained` and a lease are independent: a drained box
-   still running its last run is the normal mid-drain state, and the box frees
-   itself when that run reaches a terminal state. #}
-<p class="mb-2 max-w-prose text-sm leading-6 text-slate-400">
-  <strong class="font-medium text-slate-200">Drain</strong> stops <em>new</em> dispatch to a box and lets its current run
-  finish. <strong class="font-medium text-slate-200">Cancel run</strong> is separate and ends that run now &mdash; the issue
-  goes back to <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">agent</code> for a later run, and the box frees itself when
-  fabro reports the run terminal.
-</p>
-<p class="mb-4 max-w-prose text-sm leading-6 text-slate-400">
-  <strong class="font-medium text-slate-200">Sub Tasks</strong> is the decomposed-task count for the issue in flight, as
-  <em>completed / total</em> (the total can grow when an extra review finds new
-  issues); <strong class="font-medium text-slate-200">Stage</strong> is the workflow stage in progress, linked to the run
-  in fabro. Both refresh in the background every {{ run_probe_seconds }}s.
-</p>
-<div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-<table class="w-full text-sm">
-  <thead class="bg-slate-900/60 text-slate-400">
-    <tr>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Coder instance</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide" title="The local inference host this pool runs on (SCHEDULER_BOX_HEALTH); two slots of one box share a host">Box</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Status</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Issue</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide" title="Sub-tasks completed / decomposed total">Sub Tasks</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Run / Stage</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide" title="Time since the box took the run">Dispatched</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide" title="Estimated time left, from the subtask rate or the repo's average run">ETA</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Controls</th>
-    </tr>
-  </thead>
-  <tbody class="divide-y divide-slate-800">
-    {% for pool in pools %}
-    <tr class="hover:bg-slate-800/60">
-      <td class="whitespace-nowrap px-4 py-3 align-top font-medium text-slate-200">{{ pool.coder_pool }}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top font-mono text-xs text-slate-400">{{ box_hosts.get(pool.coder_pool) or "—" }}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top">
-        <span class="block">{%- if pool.drained -%}<span class="text-amber-400">drained</span>{%- else -%}<span class="text-emerald-400">accepting</span>{%- endif -%}</span>
-        <span class="block">{%- if pool.lease -%}<span class="text-amber-400">leased</span>{%- else -%}<span class="text-slate-500">idle</span>{%- endif -%}</span>
-      </td>
-      {% if pool.lease %}
-        {% set prog = run_progress[pool.lease.run_id] %}
-        <td class="px-4 py-3 align-top">
-          <span class="block whitespace-nowrap"><a class="text-sky-400 hover:underline" href="https://github.com/{{ pool.lease.repo }}">{{ pool.lease.repo }}</a></span>
-          <span class="block whitespace-nowrap text-xs text-slate-500">{% if pool.lease.target_kind == 'sharpen' %}<span class="text-amber-300">sharpen</span> {% endif %}<a class="text-sky-400 hover:underline" href="https://github.com/{{ pool.lease.repo }}/{% if pool.lease.target_kind == 'pr' %}pull{% else %}issues{% endif %}/{{ pool.lease.issue_number }}">#{{ pool.lease.issue_number }}</a> <span class="text-slate-600">{{ pool.lease.workflow }}</span></span>
-        </td>
-        <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{%- if prog and prog.tasks_total is not none -%}{{ prog.tasks_completed or 0 }}/{{ prog.tasks_total }}{%- else -%}<span class="text-slate-500">&mdash;</span>{%- endif -%}</td>
-        <td class="px-4 py-3 align-top">
-          <span class="block whitespace-nowrap">{%- if prog and prog.stage_name -%}
-            <a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ pool.lease.run_id }}/stages/{{ prog.stage_name }}{% if prog.stage_visit is not none %}@{{ prog.stage_visit }}{% endif %}" title="{{ prog.status or 'stage' }}">{{ prog.stage_name }}</a>
-          {%- else -%}<span class="text-slate-500">&mdash;</span>{%- endif -%}</span>
-          <span class="block whitespace-nowrap font-mono text-xs text-slate-500"><a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ pool.lease.run_id }}">{{ pool.lease.run_id }}</a></span>
-        </td>
-        <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums text-slate-400">{{ (now - pool.lease.dispatched_at)|duration }} ago</td>
-        <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums text-slate-400">{%- if eta[pool.lease.run_id] is not none and eta[pool.lease.run_id].total_seconds() > 0 -%}~{{ eta[pool.lease.run_id]|duration }} left{%- elif eta[pool.lease.run_id] is not none -%}<span title="at or past the estimate">due</span>{%- else -%}<span class="text-slate-500">&mdash;</span>{%- endif -%}</td>
-      {% else %}
-        <td class="px-4 py-3 text-slate-500">&mdash;</td>
-        <td class="px-4 py-3 text-right text-slate-500">&mdash;</td>
-        <td class="px-4 py-3 text-slate-500">&mdash;</td>
-        <td class="px-4 py-3 text-right text-slate-500">&mdash;</td>
-        <td class="px-4 py-3 text-right text-slate-500">&mdash;</td>
+{# ---- the numbers ---- #}
+<div class="summary">
+  <dl>
+    <div><dt>Queued</dt><dd><a href="#queue">{{ items|length }}</a></dd></div>
+    <div title="Open issues labelled agent-held: waiting on an earlier child issue"><dt>Held</dt><dd>{{ tally(totals.held) }}</dd></div>
+    <div title="Open issues labelled agent-stuck: a person has to re-arm them"><dt>Stuck</dt><dd class="{{ 'bad-text' if totals.stuck.count }}">{{ tally(totals.stuck) }}</dd></div>
+    <div title="Out of the queue under a precheck-* label"><dt>Precheck holds</dt><dd><a href="#precheck">{{ held|length }}</a></dd></div>
+  </dl>
+  <div class="gates">
+    {% if peak.configured and not peak.blocking and not peak.override %}
+    <span title="Window {{ peak.spec }}, paused from {{ peak.lead_minutes }} min before it opens">
+      {% if peak.next_block %}Peak hours pause dispatch in {{ (peak_status.next_block - now)|rough }} ({{ peak.next_block[11:16] }} UTC){% else %}Peak hours: no pause in the coming week{% endif %}
+    </span>
+    <form class="control" method="post" action="/api/peak/override"
+          data-confirm="Dispatch through peak hours? Hosted stages cost double credits until you restore the block.">
+      <button type="submit" class="small">Override: dispatch during peak hours</button>
+    </form>
+    {% endif %}
+    {% if disk and not disk.gated %}
+    <span title="Disk gate: dispatch pauses below {{ disk.min_free_gb }} GB">
+      {% if disk.free_gb is not none %}{{ '%.0f'|format(disk.free_gb) }} GB disk free{% else %}Disk space unknown{% endif %}
+      {%- if disk.error %} ({{ disk.error }}){% endif %}
+    </span>
+    {% endif %}
+  </div>
+</div>
+
+{# ---- the coder instances ---- #}
+{# Every configured pool is listed, so "idle" and "not configured" cannot be confused.
+   `drained` and a lease are independent: a drained box still running its last run is the
+   normal mid-drain state, and the box frees itself when that run ends. #}
+<section aria-labelledby="slots-title">
+<div class="heading">
+  <h2 id="slots-title">Coder instances</h2>
+  <span class="key" aria-hidden="true">
+    <i class="t passed"></i>passed <i class="t working"></i>in progress <i class="t reviewing"></i>in review
+    <i class="t open"></i>to do <i class="t blocked"></i>blocked <i class="gap"></i>added by a review
+  </span>
+</div>
+<div class="scroll">
+<table class="slots">
+  <thead><tr>
+    <th>Instance</th>
+    <th title="The local inference host this instance runs on; two slots of one box share a host">Box</th>
+    <th>Run</th>
+    <th class="wide">Progress</th>
+    <th class="num" title="An estimate from finished runs and this run's own pace">Time left</th>
+    <th><span class="visually-hidden">Controls</span></th>
+  </tr></thead>
+  <tbody>
+  {% for slot in slots %}
+  {% set pool = slot.pool %}
+  {% set lease = pool.lease %}
+  {% set prog = slot.progress %}
+  <tr class="{{ 'leased' if lease else 'idle' }}">
+    <td class="slot-name">
+      <strong>{{ pool.coder_pool }}</strong>
+      <span class="state {{ 'warn' if pool.drained else 'good' }}">{{ 'drained' if pool.drained else 'accepting' }}</span>
+      <span class="state muted">{{ 'leased' if lease else 'idle' }}</span>
+    </td>
+    <td class="muted nowrap">{{ slot.host or "—" }}</td>
+    {% if lease %}
+    <td class="nowrap">
+      <span class="primary">{% if lease.target_kind == 'sharpen' %}<span class="tag">sharpen</span> {% endif %}{{ issue_link(lease.repo, lease.issue_number, 'pull' if lease.target_kind == 'pr' else 'issues') }}</span>
+      <span class="sub">{{ lease.workflow }}</span>
+      <span class="sub">{{ run_link(lease.run_id) }}</span>
+    </td>
+    <td class="wide">
+      {% if prog and prog.phase %}
+      <ol class="phases" aria-label="Run phase">
+        {% set at = phases.index(prog.phase) %}
+        {% for name in phases %}
+        <li class="{{ 'now' if loop.index0 == at else ('done' if loop.index0 < at else '') }}"{% if loop.index0 == at %} aria-current="step"{% endif %}>{{ phase_names[name] }}</li>
+        {% endfor %}
+      </ol>
       {% endif %}
-      <td class="whitespace-nowrap px-4 py-3 align-top">
-        <form class="control inline" method="post"
-              action="/api/pools/{{ pool.coder_pool }}/{{ 'undrain' if pool.drained else 'drain' }}">
-          <button type="submit" class="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-700">{{ 'Undrain' if pool.drained else 'Drain' }}</button>
-        </form>
-        <form class="control inline" method="post"
-              action="/api/pools/{{ pool.coder_pool }}/cancel"
-              {% if pool.lease %}
-              data-confirm="Cancel run {{ pool.lease.run_id }} on {{ pool.coder_pool }}? The run is killed and {{ pool.lease.repo }}#{{ pool.lease.issue_number }} goes back to the {% if pool.lease.target_kind == 'sharpen' %}sharpen queue{% else %}agent queue{% endif %}."
-              {% endif %}>
-          <button type="submit" {% if not pool.lease %}disabled{% endif %} class="ml-1 rounded border border-red-900/70 bg-slate-800 px-2.5 py-1 text-xs font-medium text-red-400 hover:bg-red-950 {% if not pool.lease %}cursor-not-allowed opacity-50{% endif %}">
-            Cancel run
-          </button>
-        </form>
-      </td>
-    </tr>
-    {% endfor %}
+      {% if prog and prog.tasks %}
+      <div class="tasks" role="img" aria-label="{{ prog.tasks_completed }} of {{ prog.tasks_total }} Tasks passed">
+        {% for task in prog.tasks %}<i class="t {{ task.state }}{% if loop.index0 and task.source in ('refute', 'review', 'ci', 'final_fix', 'extra-review') and prog.tasks[loop.index0 - 1].source != task.source %} added{% endif %}" title="{{ task.id }}: {{ task.title }} ({{ {'working': 'in progress', 'reviewing': 'in review', 'open': 'to do'}.get(task.state, task.state) }})"></i>{% endfor %}
+      </div>
+      {% endif %}
+      <p class="doing">
+        {% if prog and prog.tasks_total is not none %}<strong>{{ prog.tasks_completed or 0 }} of {{ prog.tasks_total }}</strong> Tasks passed.{% endif %}
+        {% if prog and prog.stage_name %}
+        <a href="{{ fabro_ui_url }}/runs/{{ lease.run_id }}/stages/{{ prog.stage_name }}{% if prog.stage_visit is not none %}@{{ prog.stage_visit }}{% endif %}" title="{{ prog.stage_name }}: {{ prog.status or 'stage' }}">{{ slot.activity }}</a>
+        {% else %}<span class="muted">Waiting for the first reading of this run.</span>{% endif %}
+      </p>
+      {% if slot.current and prog.phase == 'build' %}
+      <p class="task-title" title="{{ slot.current.title }}">{{ slot.current.id }}: {{ slot.current.title }}</p>
+      {% endif %}
+    </td>
+    <td class="num nowrap" title="{{ slot.estimate.basis }}">
+      {% if slot.estimate.remaining is none %}<span class="eta muted">&mdash;</span>
+      {% elif slot.estimate.overdue %}<span class="eta warn">overdue</span>
+      {% else %}<span class="eta">{{ slot.estimate.remaining|rough }}</span>{% endif %}
+      <span class="sub">running {{ (now - lease.dispatched_at)|rough }}</span>
+    </td>
+    {% else %}
+    <td class="muted">&mdash;</td>
+    <td class="wide muted">{{ 'Not taking work' if pool.drained else 'Free for the next queued issue' }}</td>
+    <td class="num muted">&mdash;</td>
+    {% endif %}
+    <td class="controls">
+      <form class="control" method="post"
+            action="/api/pools/{{ pool.coder_pool }}/{{ 'undrain' if pool.drained else 'drain' }}">
+        <button type="submit" class="small" title="{{ 'Take new work again' if pool.drained else 'Stop new work; the current run finishes' }}">{{ 'Undrain' if pool.drained else 'Drain' }}</button>
+      </form>
+      <form class="control" method="post"
+            action="/api/pools/{{ pool.coder_pool }}/cancel"
+            {% if lease %}
+            data-confirm="Cancel run {{ lease.run_id }} on {{ pool.coder_pool }}? The run is killed and {{ lease.repo }}#{{ lease.issue_number }} goes back to the {% if lease.target_kind == 'sharpen' %}sharpen queue{% else %}agent queue{% endif %}."
+            {% endif %}>
+        <button type="submit" class="small danger" {% if not lease %}disabled{% endif %}>Cancel run</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
   </tbody>
 </table>
 </div>
-{% if not leases %}
-<p class="mt-3 text-sm text-slate-500">No coder instance is leased.</p>
-{% endif %}
+{% if not leases %}<p class="empty">No coder instance is leased.</p>{% endif %}
+</section>
 
-{# The background lane (more-local-inference C7 step 14): the switch, what each box is
-   doing, or the first reason nothing may start there, and today's evictions. Every
-   value is the lane's own decision from the last tick, so this cannot disagree with
-   what the scheduler is about to do. #}
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Background</h2>
-<div class="mb-4 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 shadow-sm">
-  <p class="text-sm leading-6 text-slate-300">
-    {% if background.switch == 'on' %}
-      <strong class="text-emerald-400">on</strong> &mdash; a box-only run fills a gap when
-      strix-infer has been idle {{ background.gap_seconds }}s, the box's coder loop is outside a box
-      stage, and at least {{ background.slot_reserve }} run slots are free.
-    {% else %}
-      <strong class="text-slate-400">off</strong> &mdash; no new background run starts. Running ones finish.
-      Set <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">SCHEDULER_BACKGROUND=on</code>
-      in <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">~/fabro/.env</code> and
-      <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">docker compose up -d --no-deps scheduler</code>.
-    {% endif %}
-    <span class="text-slate-500">Kinds: {{ background.kinds|join(', ') or 'none' }};
-      queued {{ background.counts.get('queued', 0) }},
-      running {{ background.counts.get('running', 0) }},
-      done {{ background.counts.get('done', 0) }},
-      failed {{ background.counts.get('failed', 0) }};
-      evictions today {{ background.evictions_today }}.</span>
-    <span class="text-slate-500">&middot;
-      <a class="text-sky-400 hover:underline" href="/api/background/measure">Phase 3 and 4 numbers</a>
-      (task 12: box use, endings, credits per planner visit, the pre-review, the holds;
-      <a class="text-sky-400 hover:underline" href="/api/background/measure?format=md">as markdown</a>)
-      &middot;
-      <a class="text-sky-400 hover:underline" href="/api/background/calibration">the precheck calibration</a>.
-    </span>
-  </p>
-  <table class="mt-3 w-full text-sm">
-    <thead class="text-slate-400">
-      <tr>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Box</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Background run</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Box health</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Why nothing is running here</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
-      {% for box in background.boxes %}
-      <tr>
-        <td class="whitespace-nowrap px-2 py-2 align-top font-medium text-slate-200">{{ box.pools|join('+') if box.pools else box.box }}</td>
-        <td class="whitespace-nowrap px-2 py-2 align-top">
-          {% if box.running %}
-            <span class="text-amber-300">{{ box.running.kind }}</span>
-            <span class="text-slate-500">{{ box.running.repo }}</span>
-            <a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ box.running.run_id }}">{{ box.running.run_id|truncate(12, True, '') }}</a>
-          {% else %}
-            <span class="text-slate-500">idle</span>
-          {% endif %}
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top text-slate-400">
-          {% if box.health %}
-            {% if box.health.busy %}busy{% elif box.health.queued %}queued {{ box.health.queued }}{% else %}idle {{ box.health.idle_seconds|round(0, 'floor')|int }}s{% endif %}
-          {% else %}
-            <span class="text-slate-500">&mdash;</span>
-          {% endif %}
-        </td>
-        <td class="px-2 py-2 align-top text-slate-400">
-          {{ box.blocked_by or 'running' }}
-        </td>
-      </tr>
-      {% endfor %}
-      {% if not background.boxes %}
-      <tr><td colspan="4" class="px-2 py-2 text-slate-500">No box is in the lane: <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">SCHEDULER_BOX_HEALTH</code> is empty.</td></tr>
-      {% endif %}
-    </tbody>
-  </table>
+{# ---- the queue ---- #}
+<section id="queue" aria-labelledby="queue-title">
+<div class="heading">
+  <h2 id="queue-title">Queue</h2>
+  <details id="order-help">
+    <summary>How the order works</summary>
+    <p>An item you moved comes first, then items labelled <code>priority</code>, then anything past the
+      Starvation ceiling ({{ ceiling|duration }}, oldest first), then repo priority (smaller is more
+      urgent), then issue number.</p>
+    <p>Drag a row, or use the arrows, to set the order. Items you have placed stay ahead of ones you
+      have not, and a move is forgotten when the item is dispatched. These buttons write immediately and
+      there is no sign-in, so anyone on the network can press them.</p>
+  </details>
 </div>
-
-{# The background job queue: running, then queued in the order the lane tries them, then the
-   last ten that ended. A queued job too long for a box's gap is passed over for the next one
-   that fits, so the order is the lane's preference, not a promise. #}
-{% set bgq = background.queue %}
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Background jobs</h2>
-<div class="mb-4 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-  <table class="w-full text-sm">
-    <thead class="bg-slate-900/60 text-slate-400">
-      <tr>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">#</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">State</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Kind</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">For</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Box / run</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">When</th>
-        <th class="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Outcome</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
-      {% for group, jobs in [('running', bgq.running), ('queued', bgq.queued), ('finished', bgq.finished)] %}
-      {% for job in jobs %}
-      <tr class="{% if group == 'finished' %}text-slate-500{% endif %}">
-        <td class="whitespace-nowrap px-2 py-2 align-top tabular-nums text-slate-500">{% if group == 'queued' %}{{ loop.index }}{% endif %}</td>
-        <td class="whitespace-nowrap px-2 py-2 align-top">
-          {% if job.state == 'running' %}<span class="text-amber-300">running</span>
-          {% elif job.state == 'queued' %}<span class="text-slate-300">queued</span>
-          {% elif job.state == 'done' %}<span class="text-emerald-400/70">done</span>
-          {% elif job.state == 'failed' %}<span class="text-rose-400">failed</span>
-          {% else %}<span>{{ job.state }}</span>{% endif %}
-          {% if job.cancels %}<span class="text-slate-500" title="cancelled by a coder loop and requeued">&times;{{ job.cancels }}</span>{% endif %}
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top text-slate-300">{{ job.kind }}
-          <span class="text-xs text-slate-500" title="priority, typical box minutes">p{{ job.priority }} &middot; {{ job.typical_box_minutes }}m</span></td>
-        <td class="whitespace-nowrap px-2 py-2 align-top">
-          <span class="text-slate-500">{{ job.repo.split('/')[-1] }}</span>
-          {% if job.issue_number %}<a class="text-sky-400 hover:underline" href="https://github.com/{{ job.repo }}/issues/{{ job.issue_number }}">#{{ job.issue_number }}</a>{% endif %}
-          {% if job.kind == 'precheck-calibration' and job.target %}<span class="text-xs text-slate-500">of run <a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ job.target }}">{{ job.target|truncate(10, True, '') }}</a></span>{% endif %}
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top">
-          {% if job.box %}<span class="text-slate-400">{{ job.box }}</span>{% endif %}
-          {% if job.run_id %}<a class="font-mono text-xs text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ job.run_id }}">{{ job.run_id|truncate(10, True, '') }}</a>{% endif %}
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top tabular-nums text-slate-400">
-          {% if group == 'queued' %}queued {{ job.created_at|compact_ts }}
-          {% elif group == 'running' %}started {{ job.last_started_at|compact_ts }}
-          {% else %}ended {{ (job.last_finished_at or '')|compact_ts }}{% endif %}
-        </td>
-        <td class="px-2 py-2 align-top text-xs">{{ job.outcome or '' }}</td>
-      </tr>
-      {% endfor %}
-      {% endfor %}
-      {% if not (bgq.running or bgq.queued or bgq.finished) %}
-      <tr><td colspan="7" class="px-2 py-2 text-slate-500">No background job has been queued yet.</td></tr>
-      {% elif not (bgq.running or bgq.queued) %}
-      <tr><td colspan="7" class="px-2 py-2 text-slate-500">Nothing queued or running; the last ten that ended are shown.</td></tr>
-      {% endif %}
-    </tbody>
-  </table>
-</div>
-
-{# ADR 0033: the factory rewriting an unverifiable issue's criteria. One run at a time, ahead of
-   every issue run; the rows waiting are in the coder queue's order. #}
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Sharpening</h2>
-<div class="mb-4 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-  <table class="w-full text-sm">
-    <thead class="bg-slate-900/60 text-slate-400">
-      <tr>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Issue</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">State</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Detail</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
-      {% for row in sharpening.running %}
-      <tr>
-        <td class="px-2 py-2 align-top"><a class="text-sky-400 hover:underline" href="https://github.com/{{ row.repo }}/issues/{{ row.issue_number }}">#{{ row.issue_number }}</a> <span class="text-slate-500">{{ row.repo.split('/')[-1] }}</span></td>
-        <td class="whitespace-nowrap px-2 py-2 align-top text-emerald-400">running (attempt {{ row.attempts }})</td>
-        <td class="px-2 py-2 align-top font-mono text-xs text-slate-500">{% if row.run_id %}<a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ row.run_id }}">{{ row.run_id }}</a>{% endif %}</td>
-      </tr>
-      {% endfor %}
-      {% for row in sharpening.queued %}
-      <tr>
-        <td class="px-2 py-2 align-top"><a class="text-sky-400 hover:underline" href="https://github.com/{{ row.repo }}/issues/{{ row.issue_number }}">#{{ row.issue_number }}</a> <span class="text-slate-500">{{ row.repo.split('/')[-1] }}</span></td>
-        <td class="whitespace-nowrap px-2 py-2 align-top text-slate-300">queued{% if row.attempts %} (attempt {{ row.attempts }} failed){% endif %}</td>
-        <td class="px-2 py-2 align-top text-xs text-slate-500">{% if row.next_eligible_at %}not before {{ row.next_eligible_at|compact_ts }}{% endif %}{% if row.rule %} {{ row.rule }}{% endif %}</td>
-      </tr>
-      {% endfor %}
-      {% for row in sharpening.recent %}
-      <tr>
-        <td class="px-2 py-2 align-top"><a class="text-sky-400 hover:underline" href="https://github.com/{{ row.repo }}/issues/{{ row.issue_number }}">#{{ row.issue_number }}</a> <span class="text-slate-500">{{ row.repo.split('/')[-1] }}</span></td>
-        <td class="whitespace-nowrap px-2 py-2 align-top {% if row.state == 'applied' %}text-emerald-400{% else %}text-slate-400{% endif %}">{{ row.state }}</td>
-        <td class="px-2 py-2 align-top text-xs text-slate-500">{{ row.finished_at|compact_ts }}{% if row.round %}, round {{ row.round }}{% endif %}{% if row.recheck %}, recheck {{ row.recheck }}{% endif %}{% if row.rule %} &mdash; {{ row.rule }}{% endif %}</td>
-      </tr>
-      {% endfor %}
-      {% if not sharpening.running and not sharpening.queued and not sharpening.recent %}
-      <tr><td colspan="3" class="px-2 py-2 text-slate-500">No issue has been sharpened yet.</td></tr>
-      {% endif %}
-    </tbody>
-  </table>
-</div>
-
-{# The precheck's holds (D20): the issues out of the queue because a verdict held them, and the
-   label that holds each. The switch decides only whether a NEW verdict adds a label, so these
-   stay out with the switch off; a human removes the label to release one, except
-   `precheck-blocked`, which the inventory drops when its blocker closes. #}
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Held by the precheck</h2>
-<div class="mb-4 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-  <p class="px-4 py-3 text-sm leading-6 text-slate-400">
-    Holds are <strong class="{% if hold_switch == 'on' %}text-emerald-400{% else %}text-slate-300{% endif %}">{{ hold_switch }}</strong>.
-    {% if hold_switch == 'off' %}
-      A verdict adds no new hold. An issue that already carries a <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">precheck-*</code> label stays out of the queue:
-      remove the label to release it.
-    {% else %}
-      A precheck verdict in the hold set adds <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">precheck-&lt;verdict&gt;</code>. Remove the label to release the issue.
-    {% endif %}
-    Turn it on with <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">SCHEDULER_PRECHECK_HOLDS=on</code>
-    once <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">GET :32280/api/background/calibration</code> supports the verdict.
-  </p>
-  <table class="w-full text-sm">
-    <thead class="bg-slate-900/60 text-slate-400">
-      <tr>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Issue</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Held by</th>
-        <th class="whitespace-nowrap px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide">Waiting since</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
-      {% for row in held %}
-      <tr>
-        <td class="px-2 py-2 align-top">
-          <a class="text-sky-400 hover:underline" href="https://github.com/{{ row.issue.repo }}/issues/{{ row.issue.number }}">#{{ row.issue.number }}</a>
-          <span class="text-slate-500">{{ row.issue.repo.split('/')[-1] }}</span>
-          <div class="text-slate-300">{{ row.issue.title }}</div>
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top">
-          {% for name in row.why.split(', ') %}
-          <span class="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-amber-300">{{ name }}</span>
-          {% endfor %}
-          {% if row.note %}<div class="text-xs text-slate-400">{{ row.note }}</div>{% endif %}
-        </td>
-        <td class="whitespace-nowrap px-2 py-2 align-top tabular-nums text-slate-400">{{ row.issue.first_seen|compact_ts }}</td>
-      </tr>
-      {% endfor %}
-      {% if not held %}
-      <tr><td colspan="3" class="px-2 py-2 text-slate-500">No issue is held.</td></tr>
-      {% endif %}
-    </tbody>
-  </table>
-</div>
-
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Queue</h2>
 {% if items %}
-<div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-<table class="w-full text-sm">
-  <thead class="bg-slate-900/60 text-slate-400">
-    <tr>
-      <th class="whitespace-nowrap px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide" title="Drag to reorder"></th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide">#</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Issue</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Title</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide">Priority</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide" title="Time since this scheduler first saw the item">Waited</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Labels</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Order</th>
-    </tr>
-  </thead>
-  <tbody class="divide-y divide-slate-800" id="queue-body">
+<div class="scroll">
+<table class="queue">
+  <thead><tr>
+    <th class="grip"><span class="visually-hidden">Drag</span></th>
+    <th class="num">#</th>
+    <th class="wide">Issue</th>
+    <th title="The rule that put it here">Placed by</th>
+    <th class="num" title="Repo priority: smaller is more urgent">Priority</th>
+    <th class="num" title="Time since the scheduler first saw it">Waited</th>
+    <th>Move</th>
+  </tr></thead>
+  <tbody id="queue-body">
     {% for item in items %}
-    <tr class="queue-row hover:bg-slate-800/60 {% if item.override_rank is not none %}overridden{% elif item.waited > ceiling %}starved{% endif %}" data-ref='{{ {"repo": item.issue.repo, "number": item.issue.number}|tojson }}'>
-      <td class="cursor-grab whitespace-nowrap px-3 py-3 text-center align-top text-slate-500" title="Drag to reorder" draggable="true">&#9776;</td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums text-slate-500">{{ loop.index }}</td>
-      <td class="px-4 py-3 align-top">
-        <span class="block whitespace-nowrap"><a class="text-sky-400 hover:underline" href="https://github.com/{{ item.issue.repo }}">{{ item.issue.repo }}</a></span>
-        <span class="block whitespace-nowrap text-xs text-slate-500"><a class="text-sky-400 hover:underline" href="https://github.com/{{ item.issue.repo }}/issues/{{ item.issue.number }}">#{{ item.issue.number }}</a></span>
+    {% set tier = tiers[loop.index0] %}
+    <tr class="queue-row{{ ' overridden' if tier == 'override' }}" draggable="true" data-ref='{{ {"repo": item.issue.repo, "number": item.issue.number}|tojson }}'>
+      <td class="grip"><span class="drag-handle" title="Drag to reorder" aria-hidden="true">&#8942;&#8942;</span></td>
+      <td class="num muted">{{ loop.index }}</td>
+      <td class="wide">
+        <a class="title" href="https://github.com/{{ item.issue.repo }}/issues/{{ item.issue.number }}" title="{{ item.issue.title }}">{{ item.issue.title }}</a>
+        <span class="sub">
+          <a href="https://github.com/{{ item.issue.repo }}">{{ item.issue.repo }}</a> #{{ item.issue.number }}
+          {% for name in item.issue.labels|sort if name != 'agent' %}<span class="tag">{{ name }}</span>{% endfor %}
+        </span>
       </td>
-      <td class="max-w-[46ch] truncate px-4 py-3 align-top {% if item.override_rank is not none %}before:mr-1 before:content-['↡'] before:text-sky-400{% elif item.waited > ceiling %}before:mr-1 before:content-['★'] before:text-amber-400{% endif %}" title="{{ item.issue.title }}">{{ item.issue.title }}</td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{{ item.repo_priority }}</td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{{ item.waited|duration }}</td>
-      <td class="max-w-[24ch] truncate px-4 py-3 align-top text-xs text-slate-500" title="{{ item.issue.labels|sort|join(' ') }}">{{ item.issue.labels|sort|join(' ') }}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top">
-        <div class="flex items-center gap-1">
-          <span class="drag-handle cursor-grab select-none text-slate-500" title="Drag to reorder" draggable="true">&#9776;</span>
-          <form class="control inline" method="post" action="/api/queue/{{ item.issue.repo|urlencode }}/{{ item.issue.number }}/top">
-            <button type="submit" title="Move to the top of the queue (Next)" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:border-sky-600 hover:bg-slate-700">&#8649;</button>
-          </form>
-          <form class="control inline" method="post" action="/api/queue/{{ item.issue.repo|urlencode }}/{{ item.issue.number }}/up">
-            <button type="submit" title="Move up one position" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-700">&#8593;</button>
-          </form>
-          <form class="control inline" method="post" action="/api/queue/{{ item.issue.repo|urlencode }}/{{ item.issue.number }}/down">
-            <button type="submit" title="Move down one position" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-700">&#8595;</button>
-          </form>
-        </div>
+      <td class="nowrap {{ 'muted' if tier == 'repo_priority' }}">{{ {'override': 'Your order', 'priority_label': 'Priority label', 'past_ceiling': 'Long wait', 'repo_priority': 'Repo priority'}[tier] }}</td>
+      <td class="num">{{ item.repo_priority }}</td>
+      <td class="num nowrap">{{ item.waited|duration }}</td>
+      <td class="controls">
+        {% for suffix, glyph, label in [('top', 'Top', 'Move to the top'), ('up', '↑', 'Move up one place'), ('down', '↓', 'Move down one place')] %}
+        <form class="control" method="post" action="/api/queue/{{ item.issue.repo|urlencode }}/{{ item.issue.number }}/{{ suffix }}">
+          <button type="submit" class="small" title="{{ label }}" aria-label="{{ label }}">{{ glyph }}</button>
+        </form>
+        {% endfor %}
       </td>
     </tr>
     {% endfor %}
@@ -490,236 +261,360 @@
 </table>
 </div>
 {% else %}
-<p class="text-sm text-slate-500">Nothing queued.</p>
+<p class="empty">Nothing queued.</p>
 {% endif %}
+</section>
 
-<h2 class="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-500">Repos</h2>
-<div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-<table class="w-full text-sm">
-  <thead class="bg-slate-900/60 text-slate-400">
-    <tr>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Repo</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide">Priority</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Inventory</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-right text-xs font-medium uppercase tracking-wide">Items</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">Last good fetch</th>
-      <th class="whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide">ETag</th>
-    </tr>
-  </thead>
-  <tbody class="divide-y divide-slate-800">
+{# ---- the repos, with what is waiting outside the queue (issue #95) ---- #}
+<section aria-labelledby="repos-title">
+<div class="heading"><h2 id="repos-title">Repos</h2></div>
+<div class="scroll">
+<table>
+  <thead><tr>
+    <th class="wide">Repo</th>
+    <th class="num">Priority</th>
+    <th class="num">Queued</th>
+    <th class="num" title="Open issues labelled agent-held">Held</th>
+    <th class="num" title="Open issues labelled agent-stuck">Stuck</th>
+    <th>Inventory</th>
+    <th class="num">Last good fetch</th>
+  </tr></thead>
+  <tbody>
     {% for repo in repos %}
-    <tr class="hover:bg-slate-800/60">
-      <td class="whitespace-nowrap px-4 py-3"><a class="text-sky-400 hover:underline" href="https://github.com/{{ repo.name }}">{{ repo.name }}</a></td>
-      <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">{{ repo.priority }}</td>
-      <td class="whitespace-nowrap px-4 py-3">
-        {%- if repo.stale -%}<span class="text-amber-400">stale</span>
-        {%- elif repo.pending -%}<span class="text-slate-500">not yet fetched</span>
-        {%- else -%}<span class="text-emerald-400">ok</span>{%- endif -%}
+    <tr>
+      <td class="wide"><a href="https://github.com/{{ repo.name }}">{{ repo.name }}</a></td>
+      <td class="num">{{ repo.priority }}</td>
+      <td class="num">{{ repo.item_count }}</td>
+      <td class="num">{{ tally(waiting[repo.name].held) }}</td>
+      <td class="num {{ 'bad-text' if waiting[repo.name].stuck.count }}">{{ tally(waiting[repo.name].stuck) }}</td>
+      <td>
+        {%- if repo.stale -%}<span class="warn">stale</span>
+        {%- elif repo.pending -%}<span class="muted">not yet fetched</span>
+        {%- else -%}<span class="good">ok</span>{%- endif -%}
       </td>
-      <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">{{ repo.item_count }}</td>
-      <td class="whitespace-nowrap px-4 py-3 text-slate-400">{% if repo.last_success_at %}{{ (now - repo.last_success_at)|duration }} ago{% else %}&mdash;{% endif %}</td>
-      <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{{ (repo.etag or '—')|truncate(20, true, '…', 0) }}</td>
+      <td class="num nowrap muted">{% if repo.last_success_at %}{{ (now - repo.last_success_at)|duration }} ago{% else %}&mdash;{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
 </div>
+</section>
 
-<footer class="mt-8 text-xs text-slate-500">
-  {{ items|length }} queue item(s) &middot;
-  {{ leases|length }} leased &middot;
-  starvation ceiling {{ ceiling|duration }} &middot;
-  overrides are cleared when the item is dispatched &middot;
-  {{ now.strftime('%Y-%m-%dT%H:%M:%SZ') }}
-</footer>
+{# The precheck's holds (D20): the issues out of the queue because a verdict held them, and the
+   label that holds each. The switch decides only whether a NEW verdict adds a label, so these
+   stay out with the switch off; a human removes the label to release one, except
+   `precheck-blocked`, which the inventory drops when its blocker closes. #}
+<section id="precheck" aria-labelledby="precheck-title">
+<div class="heading">
+  <h2 id="precheck-title">Held by the precheck</h2>
+  <p>Holds are <strong>{{ hold_switch }}</strong>. Remove an issue's <code>precheck-*</code> label to release it.
+    {% if hold_switch == 'off' %}No new hold is added; turn them on with <code>SCHEDULER_PRECHECK_HOLDS=on</code>.{% endif %}</p>
+</div>
+{% if held %}
+<div class="scroll">
+<table>
+  <thead><tr><th class="wide">Issue</th><th>Held by</th><th class="num">Waiting since</th></tr></thead>
+  <tbody>
+    {% for row in held %}
+    <tr>
+      <td class="wide">
+        <a class="title" href="https://github.com/{{ row.issue.repo }}/issues/{{ row.issue.number }}">{{ row.issue.title }}</a>
+        <span class="sub">{{ row.issue.repo }} #{{ row.issue.number }}</span>
+      </td>
+      <td>
+        {% for name in row.why.split(', ') %}<span class="tag">{{ name }}</span> {% endfor %}
+        {% if row.note %}<span class="sub">{{ row.note }}</span>{% endif %}
+      </td>
+      <td class="num nowrap muted">{{ row.issue.first_seen|compact_ts }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">No issue is held.</p>
+{% endif %}
+</section>
 
-<noscript>
-  <div class="rounded-md border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">
-    <p><strong>JavaScript is off.</strong> The buttons still work &mdash; each one is a
-       plain <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">POST</code> &mdash; but the response is raw JSON. Reload this page
-       afterwards.</p>
-  </div>
-</noscript>
+{# ADR 0033: the factory rewriting an unverifiable issue's criteria. One run at a time, ahead of
+   every issue run; the rows waiting are in the coder queue's order. #}
+<section aria-labelledby="sharpen-title">
+<div class="heading"><h2 id="sharpen-title">Sharpening</h2>
+  <p>Rewrites of acceptance criteria the precheck could not verify.</p></div>
+{% if sharpening.running or sharpening.queued or sharpening.recent %}
+<div class="scroll">
+<table>
+  <thead><tr><th>Issue</th><th>State</th><th class="wide">Detail</th></tr></thead>
+  <tbody>
+    {% for row in sharpening.running %}
+    <tr>
+      <td class="nowrap">{{ issue_link(row.repo, row.issue_number) }}</td>
+      <td class="nowrap good">running (attempt {{ row.attempts }})</td>
+      <td class="wide">{% if row.run_id %}{{ run_link(row.run_id) }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% for row in sharpening.queued %}
+    <tr>
+      <td class="nowrap">{{ issue_link(row.repo, row.issue_number) }}</td>
+      <td class="nowrap">queued{% if row.attempts %} (attempt {{ row.attempts }} failed){% endif %}</td>
+      <td class="wide muted">{% if row.next_eligible_at %}not before {{ row.next_eligible_at|compact_ts }}{% endif %}{% if row.rule %} {{ row.rule }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% for row in sharpening.recent %}
+    <tr>
+      <td class="nowrap">{{ issue_link(row.repo, row.issue_number) }}</td>
+      <td class="nowrap {{ 'good' if row.state == 'applied' else 'muted' }}">{{ row.state|replace('_', ' ') }}</td>
+      <td class="wide muted">{{ row.finished_at|compact_ts }}{% if row.round %}, round {{ row.round }}{% endif %}{% if row.recheck %}, recheck {{ row.recheck }}{% endif %}{% if row.rule %}: {{ row.rule }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">No issue has been sharpened yet.</p>
+{% endif %}
+</section>
 
+{# The background lane (more-local-inference C7 step 14): the switch, what each box is
+   doing, or the first reason nothing may start there, and today's evictions. Every
+   value is the lane's own decision from the last tick, so this cannot disagree with
+   what the scheduler is about to do. #}
+<section aria-labelledby="background-title">
+<div class="heading">
+  <h2 id="background-title">Background</h2>
+  <p>
+    {% if background.switch == 'on' %}
+      On. A box-only run fills a gap when strix-infer has been idle {{ background.gap_seconds }}s, the box's coder loop
+      is outside a box stage, and at least {{ background.slot_reserve }} run slots are free.
+    {% else %}
+      Off: no new background run starts, and running ones finish. Set <code>SCHEDULER_BACKGROUND=on</code> in
+      <code>~/fabro/.env</code>, then <code>docker compose up -d --no-deps scheduler</code>.
+    {% endif %}
+  </p>
+</div>
+<div class="scroll">
+<table>
+  <thead><tr><th>Box</th><th>Background run</th><th>Box health</th><th class="wide">Why nothing is running here</th></tr></thead>
+  <tbody>
+    {% for box in background.boxes %}
+    <tr>
+      <td class="nowrap">{{ box.pools|join('+') if box.pools else box.box }}</td>
+      <td class="nowrap">
+        {% if box.running %}{{ box.running.kind }} <span class="muted">{{ box.running.repo }}</span> {{ run_link(box.running.run_id, short=true) }}
+        {% else %}<span class="muted">idle</span>{% endif %}
+      </td>
+      <td class="nowrap muted">
+        {% if box.health %}{% if box.health.busy %}busy{% elif box.health.queued %}queued {{ box.health.queued }}{% else %}idle {{ box.health.idle_seconds|round(0, 'floor')|int }}s{% endif %}
+        {% else %}&mdash;{% endif %}
+      </td>
+      <td class="wide muted">{{ box.blocked_by or 'running' }}</td>
+    </tr>
+    {% endfor %}
+    {% if not background.boxes %}
+    <tr><td colspan="4" class="muted">No box is in the lane: <code>SCHEDULER_BOX_HEALTH</code> is empty.</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+</div>
+<p class="meta">
+  Jobs: {{ background.counts.get('queued', 0) }} queued, {{ background.counts.get('running', 0) }} running,
+  {{ background.counts.get('done', 0) }} done, {{ background.counts.get('failed', 0) }} failed.
+  Evictions today: {{ background.evictions_today }}. Kinds: {{ background.kinds|join(', ') or 'none' }}.
+  Reports: <a href="/api/background/measure?format=md">phase 3 and 4 numbers</a>
+  (<a href="/api/background/measure">JSON</a>), <a href="/api/background/calibration">precheck calibration</a>.
+</p>
+
+{# The background job queue: running, then queued in the order the lane tries them, then the
+   last ten that ended. A queued job too long for a box's gap is passed over for the next one
+   that fits, so the order is the lane's preference, not a promise. #}
+{% set bgq = background.queue %}
+{% macro job_table(groups) %}
+<div class="scroll">
+<table>
+  <thead><tr><th class="num">#</th><th>State</th><th>Kind</th><th>For</th><th>Box and run</th><th>When</th><th class="wide">Outcome</th></tr></thead>
+  <tbody>
+    {% for group, jobs in groups %}
+    {% for job in jobs %}
+    <tr>
+      <td class="num muted">{% if group == 'queued' %}{{ loop.index }}{% endif %}</td>
+      <td class="nowrap">
+        <span class="{{ {'running': 'good', 'failed': 'bad-text', 'done': 'muted'}.get(job.state, '') }}">{{ job.state }}</span>
+        {% if job.cancels %}<span class="muted" title="Cancelled {{ job.cancels }} times by a coder loop and requeued">&times;{{ job.cancels }}</span>{% endif %}
+      </td>
+      <td class="nowrap" title="Priority {{ job.priority }}, typically {{ job.typical_box_minutes }} box minutes">{{ job.kind }}</td>
+      <td class="nowrap">
+        {% if job.issue_number %}{{ issue_link(job.repo, job.issue_number) }}{% else %}{{ job.repo.split('/')[-1] }}{% endif %}
+        {% if job.kind == 'precheck-calibration' and job.target %}<span class="muted">of run {{ run_link(job.target, short=true) }}</span>{% endif %}
+      </td>
+      <td class="nowrap">{{ job.box or '' }} {% if job.run_id %}{{ run_link(job.run_id, short=true) }}{% endif %}</td>
+      <td class="nowrap muted">
+        {% if group == 'queued' %}queued {{ job.created_at|compact_ts }}
+        {% elif group == 'running' %}started {{ job.last_started_at|compact_ts }}
+        {% else %}ended {{ (job.last_finished_at or '')|compact_ts }}{% endif %}
+      </td>
+      <td class="wide muted">{{ job.outcome or '' }}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+<h3>Background jobs</h3>
+{% if bgq.running or bgq.queued %}
+{{ job_table([('running', bgq.running), ('queued', bgq.queued)]) }}
+{% elif bgq.finished %}
+<p class="empty">Nothing queued or running.</p>
+{% else %}
+<p class="empty">No background job has been queued yet.</p>
+{% endif %}
+{% if bgq.finished %}
+<details id="finished-jobs">
+  <summary>Last {{ bgq.finished|length }} finished</summary>
+  {{ job_table([('finished', bgq.finished)]) }}
+</details>
+{% endif %}
+</section>
+
+<p class="meta">Updated {{ now.strftime('%H:%M:%S') }} UTC. This page refreshes every {{ poll_seconds }}s and run
+  progress every {{ run_probe_seconds|int }}s.</p>
+</div>
+<noscript><p class="notice">JavaScript is off. The buttons still work as plain <code>POST</code> requests, but the
+  response is raw JSON: reload this page afterwards.</p></noscript>
+{% endblock %}
+
+{% block scripts %}
 <script>
-// Each button is a real form POST, so it works with scripting off. With scripting
-// on, this intercepts the submit, POSTs it, and reloads the page so the operator
-// sees the new state instead of a JSON body. A failure is shown in #note rather
-// than swallowed, because there is no auth and no other feedback channel.
+// Everything here is enhancement over a page that works without it: each button is a real
+// form POST. With scripting on, a submit is sent in the background, a row can be dragged,
+// and the content is swapped in place on every poll. Handlers sit on `document`, so they
+// survive each swap.
 (function () {
-  var note = document.getElementById("note");
-
-  function show(text) {
-    if (!note) { return; }
-    note.textContent = text;
-    note.hidden = false;
-  }
-
-  function message(form, response, body) {
-    var label = form.dataset.label || form.action;
-    var detail = body && body.detail ? body.detail : "";
-    return label + ": HTTP " + response.status + (detail ? " — " + detail : "");
-  }
-
-  Array.prototype.forEach.call(
-    document.querySelectorAll("form.control"),
-    function (form) {
-      form.dataset.label = form.getAttribute("action");
-      form.addEventListener("submit", function (event) {
-        var confirmText = form.dataset.confirm;
-        if (confirmText && !window.confirm(confirmText)) {
-          event.preventDefault();
-          return;
-        }
-        event.preventDefault();
-        fetch(form.action, {
-          method: "POST",
-          headers: { "Accept": "application/json" },
-          redirect: "manual"
-        }).then(function (response) {
-          if (response.ok) {
-            window.location.reload();
-            return;
-          }
-          return response.json().then(
-            function (body) { show(message(form, response, body)); },
-            function () { show(message(form, response, null)); }
-          );
-        }).catch(function (error) {
-          show(form.dataset.label + ": " + error);
-        });
-      });
-    }
-  );
-})();
-</script>
-
-<script>
-// Drag-and-drop reordering. Dragging anywhere on a row (except its links and
-// buttons) moves it, paints an insertion line, and on drop POSTs the new order to
-// /api/queue/reorder then reloads. The up/down/to-top buttons stay plain form
-// POSTs, so this block is pure enhancement over a no-JS page.
-(function () {
-  var body = document.getElementById("queue-body");
-  if (!body) { return; }
   var note = document.getElementById("note");
   var dragged = null;
-  var indicator = null;
+  var reading = 0;  // the newest read's number: an older one never overwrites it
 
-  function show(text) { if (note) { note.textContent = text; note.hidden = false; } }
-
-  // The whole row is the drag surface. Links and the control buttons inside it ask
-  // to stay clickable, so they are excluded in dragstart rather than the row being
-  // inert away from a tiny handle.
-  Array.prototype.forEach.call(body.querySelectorAll(".queue-row"), function (row) {
-    row.setAttribute("draggable", "true");
-  });
-
-  function clearIndicator() {
-    if (indicator) { indicator.style.boxShadow = ""; indicator = null; }
-    if (dragged) { dragged.style.opacity = ""; }
-  }
-
-  Array.prototype.forEach.call(body.querySelectorAll(".queue-row"), function (row) {
-    row.addEventListener("dragstart", function (event) {
-      if (event.target.closest("a,button,input,select,textarea,form")) {
-        event.preventDefault();
-        return;
-      }
-      var payload = parseRef(row.dataset.ref);
-      if (!payload) { event.preventDefault(); return; }
-      dragged = row;
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", payload.repo + "/" + payload.number);
-      // A clear ghost of the row itself instead of the default tiny thumbnail, so
-      // the operator can see exactly what is moving.
-      try {
-        var ghost = row.cloneNode(true);
-        ghost.style.background = "#1e293b";
-        ghost.style.border = "1px solid #38bdf8";
-        ghost.style.width = row.offsetWidth + "px";
-        ghost.style.position = "fixed";
-        ghost.style.opacity = "0.95";
-        ghost.style.pointerEvents = "none";
-        ghost.classList.add("ghost-hidden");
-        document.body.appendChild(ghost);
-        event.dataTransfer.setDragImage(ghost, 40, 20);
-        setTimeout(function () { ghost.remove(); }, 0);
-      } catch (e) { /* old browsers: fall back to the native ghost */ }
-      row.style.opacity = "0.4";
-    });
-
-    row.addEventListener("dragover", function (event) {
-      if (!dragged || dragged === row) { return; }
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      var rect = row.getBoundingClientRect();
-      var before = event.clientY < rect.top + rect.height / 2;
-      setIndicator(row, before);
-      body.insertBefore(dragged, before ? row : row.nextSibling);
-    });
-
-    row.addEventListener("dragleave", function (event) {
-      if (indicator === row && !row.contains(event.relatedTarget)) { clearIndicator(); }
-    });
-
-    row.addEventListener("drop", function (event) { event.preventDefault(); });
-  });
-
-  body.addEventListener("dragend", function () { clearIndicator(); commit(); });
-  body.addEventListener("drop", function (event) { event.preventDefault(); });
-
-  function setIndicator(row, before) {
-    clearIndicator();
-    // A 2px sky line above/below the hovered row: the exact insertion point.
-    row.style.boxShadow = "0 " + (before ? "-2px" : "2px") + " 0 0 #38bdf8";
-    indicator = row;
-  }
-
-  function parseRef(ref) {
-    if (!ref) { return null; }
-    try {
-      var o = JSON.parse(ref);
-      if (o && typeof o.repo === "string" && typeof o.number === "number" && o.number > 0) { return o; }
-    } catch (e) { /* not JSON: treat as unparseable and skip */ }
-    return null;
-  }
-
-  function commit() {
-    if (!dragged) { return; }
-    var order = [];
-    Array.prototype.forEach.call(body.querySelectorAll(".queue-row"), function (row) {
-      var p = parseRef(row.dataset.ref);
-      if (p) { order.push({ repo: p.repo, issue_number: p.number }); }
-    });
-    dragged = null;
-    if (!order.length) { return; }
-    fetch("/api/queue/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
-      redirect: "manual",
-      body: JSON.stringify({ items: order })
-    }).then(function (response) {
-      if (response.ok) { window.location.reload(); return; }
-      return response.json().then(
-        function (body) { show("reorder: HTTP " + response.status + " — " + detailText(body)); },
-        function () { show("reorder: HTTP " + response.status); }
-      );
-    }).catch(function (error) { show("reorder: " + error); });
-  }
+  function show(text) { note.textContent = text; note.hidden = false; }
+  function clearNote() { note.hidden = true; }
 
   function detailText(body) {
     if (!body || !body.detail) { return ""; }
-    // A pydantic 422 detail is an array of {loc, msg, type}; join the messages so
-    // the operator sees a real reason instead of "[object Object]".
+    // A pydantic 422 detail is an array of {loc, msg, type}.
     if (Array.isArray(body.detail)) {
       return body.detail.map(function (d) { return d.msg || JSON.stringify(d); }).join("; ");
     }
     return body.detail;
   }
+
+  function refresh() {
+    if (dragged || document.hidden) { return Promise.resolve(); }
+    var mine = ++reading;
+    return fetch(window.location.pathname, { headers: { "Accept": "text/html" } })
+      .then(function (response) {
+        if (!response.ok) { throw new Error("HTTP " + response.status); }
+        return response.text();
+      })
+      .then(function (html) {
+        var next = new DOMParser().parseFromString(html, "text/html").getElementById("live");
+        var live = document.getElementById("live");
+        if (!next || !live || dragged || mine !== reading) { return; }
+        var open = Array.prototype.map.call(live.querySelectorAll("details[open]"), function (d) { return d.id; });
+        var scrolls = Array.prototype.map.call(live.querySelectorAll(".scroll"), function (s) { return s.scrollLeft; });
+        open.forEach(function (id) {
+          var again = next.querySelector("#" + id);
+          if (again) { again.open = true; }
+        });
+        var focused = focusKey(live, document.activeElement);
+        live.replaceWith(next);
+        if (focused !== null) {
+          var target = next.querySelectorAll("a,button,summary")[focused];
+          if (target) { target.focus({ preventScroll: true }); }
+        }
+        Array.prototype.forEach.call(next.querySelectorAll(".scroll"), function (s, i) { s.scrollLeft = scrolls[i] || 0; });
+        if (note.dataset.kind === "refresh") { clearNote(); note.dataset.kind = ""; }
+      })
+      .catch(function (error) {
+        note.dataset.kind = "refresh";
+        show("Could not refresh (" + error.message + "). The page shows its last good reading.");
+      });
+  }
+
+  // Where the keyboard was, as a position among the focusable things in the content.
+  function focusKey(live, element) {
+    var index = Array.prototype.indexOf.call(live.querySelectorAll("a,button,summary"), element);
+    return index < 0 ? null : index;
+  }
+
+  function post(url, body) {
+    var options = { method: "POST", headers: { "Accept": "application/json" }, redirect: "manual" };
+    if (body) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
+    clearNote();
+    return fetch(url, options).then(function (response) {
+      if (response.ok) { return refresh(); }
+      return response.json().catch(function () { return null; }).then(function (data) {
+        var detail = detailText(data);
+        show(url + ": HTTP " + response.status + (detail ? ": " + detail : ""));
+        // The page may be what was out of date, so read it again.
+        return refresh();
+      });
+    }).catch(function (error) { show(url + ": " + error.message); });
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.classList.contains("control")) { return; }
+    event.preventDefault();
+    var confirmText = form.dataset.confirm;
+    if (confirmText && !window.confirm(confirmText)) { return; }
+    post(form.getAttribute("action"));
+  });
+
+  function rowOf(event) { return event.target.closest ? event.target.closest(".queue-row") : null; }
+
+  document.addEventListener("dragstart", function (event) {
+    // A link or a button inside the row stays clickable rather than starting a drag.
+    if (event.target.closest && event.target.closest("a,button,form")) { event.preventDefault(); return; }
+    var row = rowOf(event);
+    if (!row) { return; }
+    dragged = row;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", row.dataset.ref);
+    row.classList.add("dragging");
+  });
+
+  document.addEventListener("dragover", function (event) {
+    if (!dragged) { return; }
+    var row = rowOf(event);
+    if (!row || row.parentNode !== dragged.parentNode) { return; }
+    // Accepted over the dragged row too: it sits under the pointer after each move.
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (row === dragged) { return; }
+    var rect = row.getBoundingClientRect();
+    var before = event.clientY < rect.top + rect.height / 2;
+    row.parentNode.insertBefore(dragged, before ? row : row.nextSibling);
+  });
+
+  document.addEventListener("drop", function (event) { if (dragged) { event.preventDefault(); } });
+
+  document.addEventListener("dragend", function (event) {
+    if (!dragged) { return; }
+    var body = dragged.parentNode;
+    var dropped = event.dataTransfer.dropEffect !== "none";
+    dragged.classList.remove("dragging");
+    dragged = null;
+    // Escape, or a drop outside the queue: put the rows back and write nothing.
+    if (!dropped) { refresh(); return; }
+    var order = Array.prototype.map.call(body.querySelectorAll(".queue-row"), function (row) {
+      var ref = JSON.parse(row.dataset.ref);
+      return { repo: ref.repo, issue_number: ref.number };
+    });
+    post("/api/queue/reorder", { items: order });
+  });
+
+  window.setInterval(refresh, {{ poll_seconds|int }} * 1000);
+  document.addEventListener("visibilitychange", refresh);
 })();
 </script>
-
-</div>
-</body>
-</html>
+{% endblock %}

@@ -1,54 +1,41 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{# No meta-refresh, unlike queue.html: a released run never changes, so a reload
-   would discard the operator's sort for nothing. ADR 0008. #}
-<title>fabro coder scheduler &middot; run history</title>
-<link rel="stylesheet" href="/static/app.css">
-</head>
-<body class="min-h-screen bg-slate-950 text-slate-200 antialiased">
-
-<div class="mx-auto w-full px-4 py-6 sm:px-8 sm:py-8">
-
+{% extends "_base.html" %}
 {% set here = 'history' %}
-{% include "_nav.html" with context %}
 
-<h1 class="mt-6 text-xl font-semibold text-slate-100">Run history</h1>
-<p class="mt-1 mb-6 max-w-prose text-sm leading-6 text-slate-400">
-  One row per released coder lease, written when the run reached a terminal state.
-  This is a point-in-time record: it says what each run's ending <em>was</em>, not
-  what became of its PR afterwards. In-flight runs are not here &mdash; they are on
-  the queue page.
-  {% if limit %}Showing at most {{ limit }} rows.{% else %}Showing every row.{% endif %}
-</p>
+{% block title %}Run history{% endblock %}
+
+{# No meta-refresh and no script, unlike queue.html: a released run never changes, so a
+   reload would discard the operator's sort for nothing. ADR 0008. #}
+{% block content %}
+<div class="heading page-heading">
+<h1>Run history</h1>
+<p>One row per released coder lease, written when the run ended. It records the ending as it was,
+  not what later became of the PR.
+  {% if limit %}Showing at most {{ limit }} rows.{% else %}Showing every row.{% endif %}</p>
+</div>
 
 {% if not views %}
-<div class="rounded-md border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">
-  <p>No released runs yet. A row appears here when a scheduler-dispatched run
-     reaches a terminal state and its coder instance is freed.</p>
-</div>
+<p class="empty">No released runs yet. A row appears here when a scheduler-dispatched run ends and its
+  coder instance is freed.</p>
 {% else %}
-<div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 shadow-sm">
-<table class="w-full text-sm">
-  <thead class="bg-slate-900/60 text-slate-400">
+<div class="scroll">
+<table>
+  <thead>
     <tr>
       {% for column, heading, numeric in [
-          ('coder_pool',      'Coder instance', false),
-          ('workflow',        'Workflow',       false),
           ('repo',            'Issue',          false),
-          (none,              'Run',            false),
-          ('finished_at',     'Window',         true),
-          (none,              'Took',           true),
+          ('workflow',        'Workflow',       false),
+          ('coder_pool',      'Instance',       false),
           ('kind',            'Ending',         false),
-          ('requeue_attempt', 'Req',            true),
           ('merged',          'PR',             false),
-          (none,              'Tokens',         false),
+          (none,              'Took',           true),
+          ('finished_at',     'Ran',            true),
+          ('requeue_attempt', 'Requeues',       true),
+          (none,              'Tokens',         true),
+          (none,              'Run',            false),
       ] %}
-      <th class="whitespace-nowrap px-4 py-2.5 text-xs font-medium uppercase tracking-wide {% if numeric %}text-right{% else %}text-left{% endif %}">
+      <th{% if numeric %} class="num"{% endif %}{% if column and column == sort %} aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>
         {% if column %}
-          <a class="text-slate-400 hover:text-sky-400" href="{{ sort_link(column, active=sort, descending=descending, limit=limit) }}">
+          <a href="{{ sort_link(column, active=sort, descending=descending, limit=limit) }}">
             {{ heading }}{% if column == sort %}{{ ' ▾' if descending else ' ▴' }}{% endif %}
           </a>
         {% else %}
@@ -58,42 +45,42 @@
       {% endfor %}
     </tr>
   </thead>
-  <tbody class="divide-y divide-slate-800">
+  <tbody>
   {% for view in views %}
     {% set row = view.row %}
-    <tr class="hover:bg-slate-800/60">
-      <td class="whitespace-nowrap px-4 py-3 align-top font-medium text-slate-200">{{ row.coder_pool }}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top text-slate-400">{{ row.workflow }}</td>
-      <td class="px-4 py-3 align-top">
-        <span class="block whitespace-nowrap"><a class="text-sky-400 hover:underline" href="https://github.com/{{ row.repo }}">{{ row.repo }}</a></span>
-        <span class="block whitespace-nowrap text-xs text-slate-500"><a class="text-sky-400 hover:underline" href="https://github.com/{{ row.repo }}/issues/{{ row.issue_number }}">#{{ row.issue_number }}</a></span>
+    <tr>
+      <td class="nowrap">
+        <a class="primary" href="https://github.com/{{ row.repo }}/issues/{{ row.issue_number }}">#{{ row.issue_number }}</a>
+        <a class="sub" href="https://github.com/{{ row.repo }}">{{ row.repo }}</a>
       </td>
-      <td class="whitespace-nowrap px-4 py-3 align-top font-mono text-[0.85em] text-slate-500"><a class="text-sky-400 hover:underline" href="{{ fabro_ui_url }}/runs/{{ row.run_id }}"><code>{{ row.run_id }}</code></a></td>
-      <td class="px-4 py-3 align-top text-right">
-        <span class="block whitespace-nowrap tabular-nums text-slate-400">{{ row.dispatched_at|compact_ts }}</span>
-        <span class="block whitespace-nowrap tabular-nums text-slate-500">&rarr; {{ row.finished_at|compact_ts }}</span>
-      </td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{% if view.elapsed %}{{ view.elapsed|duration }}{% else %}&mdash;{% endif %}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top" title="{{ row.kind }}{% if row.reason %}/{{ row.reason }}{% endif %}{% if row.category %} [{{ row.category }}]{% endif %}">{{ final_state(row) }}</td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">{{ row.requeue_attempt }}</td>
-      <td class="whitespace-nowrap px-4 py-3 align-top">
+      <td class="nowrap">{{ row.workflow }}</td>
+      <td class="nowrap">{{ row.coder_pool }}</td>
+      <td title="{{ row.kind }}{% if row.reason %}/{{ row.reason }}{% endif %}{% if row.category %} [{{ row.category }}]{% endif %}">{{ final_state(row) }}</td>
+      <td class="nowrap">
         {% if row.pr_lookup == 'found' and row.pr_url %}
-          <a class="text-sky-400 hover:underline" href="{{ row.pr_url }}">#{{ row.pr_number }}</a>
-          {% if row.merged %}<span class="text-slate-500">merged</span>{% endif %}
+          <a href="{{ row.pr_url }}">#{{ row.pr_number }}</a>
+          {% if row.merged %}<span class="good">merged</span>{% endif %}
         {% elif row.pr_lookup == 'failed' %}
-          <span class="text-slate-500" title="GitHub could not be reached at release">unknown</span>
+          <span class="muted" title="GitHub could not be reached at release">unknown</span>
         {% else %}
-          <span class="text-slate-500">&mdash;</span>
+          <span class="muted">&mdash;</span>
         {% endif %}
       </td>
-      <td class="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums text-xs" title="{% if row.local_tokens is not none %}local {{ row.local_tokens }} tokens / hosted {{ row.hosted_tokens }} tokens{% endif %}">
+      <td class="num nowrap">{% if view.elapsed %}{{ view.elapsed|duration }}{% else %}&mdash;{% endif %}</td>
+      <td class="num nowrap">
+        {{ row.dispatched_at|compact_ts }}
+        <span class="sub">to {{ row.finished_at|compact_ts }}</span>
+      </td>
+      <td class="num {{ 'muted' if not row.requeue_attempt }}">{{ row.requeue_attempt }}</td>
+      <td class="num nowrap" title="{% if row.local_tokens is not none %}local {{ row.local_tokens }} tokens / hosted {{ row.hosted_tokens }} tokens{% endif %}">
         {% if row.local_tokens is not none %}
-          <span class="block">{{ row.local_tokens|tokens }} <span class="text-slate-600">local</span></span>
-          <span class="block">{{ row.hosted_tokens|tokens }} <span class="text-slate-600">hosted</span></span>
+          {{ row.local_tokens|tokens }} <span class="muted">local</span>
+          <span class="sub">{{ row.hosted_tokens|tokens }} hosted</span>
         {% else %}
-          <span class="text-slate-500">&mdash;</span>
+          <span class="muted">&mdash;</span>
         {% endif %}
       </td>
+      <td class="nowrap"><a class="id" href="{{ fabro_ui_url }}/runs/{{ row.run_id }}" title="{{ row.run_id }}"><code>{{ row.run_id }}</code></a></td>
     </tr>
   {% endfor %}
   </tbody>
@@ -101,11 +88,5 @@
 </div>
 {% endif %}
 
-<footer class="mt-8 text-xs text-slate-500">
-  Written by the scheduler when it releases a coder lease. Manual fires and
-  hand-fired <code class="rounded bg-slate-800 px-1 py-0.5 font-mono text-[0.85em]">pr-review</code> runs take no lease and are not recorded here.
-</footer>
-
-</div>
-</body>
-</html>
+<p class="meta">Manual fires and hand-fired <code>pr-review</code> runs take no lease and are not recorded here.</p>
+{% endblock %}

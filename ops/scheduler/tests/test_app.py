@@ -732,10 +732,10 @@ def test_the_page_shows_tasks_and_stage_columns(config, store):
 
     html = TestClient(app).get("/").text
 
-    # The sub-task count (2/4) and the current-stage link, pointing at the fabro run.
+    # The sub-task count (2 of 4) and the current-stage link, pointing at the fabro run.
     assert "/runs/01MRUN/stages/review_merge.validate@2" in html
     assert "review_merge.validate" in html
-    assert "2/4" in html
+    assert "2 of 4" in html
 
 
 def test_the_page_offers_drain_and_cancel_for_each_pool(config, store, client):

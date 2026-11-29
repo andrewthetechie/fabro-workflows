@@ -582,6 +582,96 @@ def fetch_remainders(
     return fetch_labelled(repo, REMAINDER_LABEL, token, client=client, timeout=timeout)
 
 
+# Pages `count_label` reads before it stops: 1,000 issues, far past any repo here.
+MAX_COUNT_PAGES = 10
+
+
+@dataclass(frozen=True)
+class LabelCount:
+    """One repo's open issues carrying one label (issue #95).
+
+    `count` is `None` on a `304`: the stored count is still current. `etag` is `None`
+    when the list ran to more than one page, because a first page's ETag says nothing
+    about a change on the second.
+    """
+
+    count: int | None
+    etag: str | None
+
+
+def count_label(
+    repo: str,
+    label: str,
+    token: str,
+    etag: str | None = None,
+    *,
+    client: httpx.Client | None = None,
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
+) -> LabelCount:
+    """How many open issues (not pull requests) in `repo` carry `label`.
+
+    Conditional on `etag`, so an unchanged list costs no rate budget. Raises
+    `GitHubError` for anything that is not a `200` or a `304`.
+    """
+    if not token or not token.strip():
+        raise GitHubError(
+            "GITHUB_TOKEN is not set; the GitHub inventory cannot be refreshed"
+        )
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    params: dict[str, object] | None = {
+        "labels": label,
+        "state": "open",
+        "per_page": PAGE_SIZE,
+    }
+    url: str | None = f"{GITHUB_API}/repos/{repo}/issues"
+    owned = client is None
+    http = client or httpx.Client(timeout=timeout)
+    count, pages, new_etag = 0, 0, None
+    try:
+        while url and pages < MAX_COUNT_PAGES:
+            sent = dict(headers)
+            if etag and not pages:
+                sent["If-None-Match"] = etag
+            response = http.get(url, params=params, headers=sent)
+            if response.status_code == 304 and not pages:
+                return LabelCount(count=None, etag=etag)
+            if response.status_code != 200:
+                remaining = response.headers.get("x-ratelimit-remaining")
+                raise GitHubError(
+                    _error_message(repo, response, remaining),
+                    status_code=response.status_code,
+                    remaining=remaining,
+                )
+            payload = response.json()
+            if not isinstance(payload, list):
+                raise GitHubError(
+                    f"{repo}: expected a list of issues, got {type(payload).__name__}"
+                )
+            count += sum(
+                1
+                for item in payload
+                if isinstance(item, Mapping)
+                and "pull_request" not in item
+                and label in _label_names(item)
+            )
+            if not pages:
+                new_etag = response.headers.get("etag") or None
+            pages += 1
+            url = _next_link_url(response)
+            params = None
+    except httpx.HTTPError as exc:
+        raise GitHubError(f"{repo}: GitHub request failed: {exc}") from exc
+    finally:
+        if owned:
+            http.close()
+    return LabelCount(count=count, etag=new_etag if pages == 1 else None)
+
+
 def fetch_label_all_states(
     repo: str,
     label: str,

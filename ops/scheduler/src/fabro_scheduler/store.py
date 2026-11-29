@@ -74,6 +74,19 @@ CREATE TABLE IF NOT EXISTS repo_etag (
   last_error      TEXT
 );
 
+-- How many open issues of each repo carry a label that keeps them out of the queue
+-- and that the operator wants to see counted (`agent-held`, `agent-stuck`; issue #95).
+-- Written by the inventory poll. No row means never read, which the page shows as
+-- unknown and never as zero. `etag` is NULL when the list ran to more than one page.
+CREATE TABLE IF NOT EXISTS label_counts (
+  repo       TEXT    NOT NULL,
+  label      TEXT    NOT NULL,
+  count      INTEGER NOT NULL,
+  etag       TEXT,
+  fetched_at TEXT    NOT NULL,  -- ISO-8601 UTC
+  PRIMARY KEY (repo, label)
+);
+
 -- One row per coder instance currently holding a run. The primary key on
 -- `coder_pool` is what makes double-dispatch to one pool impossible: it is the
 -- database enforcing it, not the loop, so it holds even if the loop is entered
@@ -803,6 +816,35 @@ class Store:
                 out.append(issue)
         return sorted(out, key=lambda issue: (issue.repo, issue.number))
 
+    def label_counts(self) -> dict[tuple[str, str], sqlite3.Row]:
+        """Every stored label count, keyed by `(repo, label)`."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT repo, label, count, etag, fetched_at FROM label_counts"
+            ).fetchall()
+        return {(row["repo"], row["label"]): row for row in rows}
+
+    def set_label_count(
+        self, repo: str, label: str, count: int, etag: str | None, at: datetime
+    ) -> None:
+        """Replace one repo's count for one label with a fresh read."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO label_counts (repo, label, count, etag, fetched_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT (repo, label) DO UPDATE SET "
+                "count = excluded.count, etag = excluded.etag, "
+                "fetched_at = excluded.fetched_at",
+                (repo, label, count, etag, at.isoformat()),
+            )
+
+    def touch_label_count(self, repo: str, label: str, at: datetime) -> None:
+        """A `304`: the stored count is still current as of `at`."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE label_counts SET fetched_at = ? WHERE repo = ? AND label = ?",
+                (at.isoformat(), repo, label),
+            )
+
     def issue_counts(self) -> dict[str, int]:
         """Cached queue-item count per repo, for repos that have any rows.
 
@@ -1045,6 +1087,30 @@ class Store:
             count += 1
         return total / count if count else None
 
+
+    def ralph_stage_rows(self, limit: int = 150) -> list[sqlite3.Row]:
+        """Stage wall time per node of the newest ralph runs that reached a PR.
+
+        One row per `(run, node)`, newest run first: what the queue page's time-left
+        estimate compares a live run with (`progress.past_runs`). Only runs that
+        succeeded with a PR count -- one that stopped early says nothing about how long
+        a whole run takes -- and only ones the collector summarized.
+        """
+        with self._lock:
+            return self._conn.execute(
+                "WITH recent AS ("
+                "  SELECT h.run_id, h.repo, h.workflow, h.finished_at,"
+                "         COALESCE(s.task_sources, h.task_sources) AS task_sources"
+                "  FROM run_history h JOIN run_summary s ON s.run_id = h.run_id"
+                "  WHERE h.workflow IN ('ralph', 'ralph-v2') AND h.kind = 'succeeded'"
+                "    AND h.pr_lookup = 'found' AND s.status = 'ok'"
+                "  ORDER BY h.finished_at DESC LIMIT ?"
+                ") "
+                "SELECT r.run_id, r.repo, r.workflow, r.task_sources, st.node_id, st.wall_ms "
+                "FROM recent r JOIN run_stage_stats st ON st.run_id = r.run_id "
+                "ORDER BY r.finished_at DESC, r.run_id, st.node_id",
+                (limit,),
+            ).fetchall()
 
     def clear_override_on_dispatch(self, repo: str, number: int) -> bool:
         """Drop an issue's override, returning whether one was there.
