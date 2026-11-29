@@ -7,7 +7,10 @@
 //! condition?, stage_status, is_jump}`: `reason` is the selection kind
 //! (`"unconditional"` or `"condition"`) and `condition` the condition text
 //! (`"outcome=succeeded"`). `why` is the `condition` when the event carries
-//! one, else the `reason` — the reason the edge was selected (C10).
+//! one, else the `reason` — the reason the edge was selected (C10). Every
+//! recorded event carries `reason`, so it is required like `from_node` and
+//! `to_node` (C9's shape rule): an `edge.selected` without it is
+//! `upstream_unavailable` naming the field, never a silent `"why": null`.
 
 use rmcp::model::Tool;
 use serde::Serialize;
@@ -70,7 +73,7 @@ struct Edge {
     ts: Option<String>,
     from: String,
     to: String,
-    why: Option<String>,
+    why: String,
 }
 
 /// The tool against any [`SchedulerApi`] and [`FabroApi`], so the tests drive
@@ -106,9 +109,10 @@ fn run<S: SchedulerApi, F: FabroApi>(
     ))
 }
 
-/// One `edge.selected` event as an [`Edge`]. `from_node` and `to_node` are
-/// required (C9's shape rule); `why` is the `condition` when present, else the
-/// `reason` (see the module docs), `null` when neither is.
+/// One `edge.selected` event as an [`Edge`]. `from_node`, `to_node` and
+/// `reason` are required (C9's shape rule — every recorded event carries all
+/// three); `condition` is optional and wins when present (see the module
+/// docs), so `why` is never `null`.
 fn edge_of(event: &Event) -> Result<Edge, ToolError> {
     let shape = |error: UpstreamError| error.tool_error();
     let properties = event
@@ -117,10 +121,17 @@ fn edge_of(event: &Event) -> Result<Edge, ToolError> {
         .ok_or_else(|| shape(UpstreamError::missing_field(fabro::ROUTE_EVENTS, "properties")))?;
     let from = str_field(properties, "from_node").map_err(shape)?;
     let to = str_field(properties, "to_node").map_err(shape)?;
-    let why = ["condition", "reason"]
-        .iter()
-        .find_map(|key| properties.get(key).and_then(Value::as_str).map(str::to_string));
-    Ok(Edge { seq: event.seq, ts: event.ts.clone(), from, to, why })
+    let reason = str_field(properties, "reason").map_err(shape)?;
+    let condition = match properties.get("condition") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| shape(UpstreamError::missing_field(fabro::ROUTE_EVENTS, "condition")))?,
+        ),
+    };
+    Ok(Edge { seq: event.seq, ts: event.ts.clone(), from, to, why: condition.unwrap_or(reason) })
 }
 
 /// A required string field of an event's properties, as a C9 shape error
@@ -377,6 +388,23 @@ mod tests {
         assert!(error.message.contains("no path"), "{}", error.message);
     }
 
+    /// A stub serving one doctored page one and nothing else.
+    struct OnePage(Value);
+    impl FabroApi for OnePage {
+        fn run(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!()
+        }
+        fn stages(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!()
+        }
+        fn events(&self, _: &str, since_seq: u64, _: u32) -> Result<(u16, String), UpstreamError> {
+            match since_seq {
+                1 => Ok((200, self.0.to_string())),
+                _ => panic!("no second page"),
+            }
+        }
+    }
+
     #[test]
     fn an_edge_without_from_node_is_upstream_unavailable_naming_it() {
         let mut page: Value = serde_json::from_str(PAGE_ONE).expect("fixture");
@@ -384,21 +412,6 @@ mod tests {
             .as_object_mut()
             .expect("properties")
             .remove("from_node");
-        struct OnePage(Value);
-        impl FabroApi for OnePage {
-            fn run(&self, _: &str) -> Result<(u16, String), UpstreamError> {
-                unreachable!()
-            }
-            fn stages(&self, _: &str) -> Result<(u16, String), UpstreamError> {
-                unreachable!()
-            }
-            fn events(&self, _: &str, since_seq: u64, _: u32) -> Result<(u16, String), UpstreamError> {
-                match since_seq {
-                    1 => Ok((200, self.0.to_string())),
-                    _ => panic!("no second page"),
-                }
-            }
-        }
         let error = run(
             &SchedulerStub::no_row(),
             &OnePage(page),
@@ -407,6 +420,26 @@ mod tests {
         .expect_err("from_node is required");
         assert_eq!(error.code, Code::UpstreamUnavailable);
         assert!(error.message.contains("from_node"), "{}", error.message);
+        assert!(error.message.contains("GET /runs/{id}/events"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_edge_without_reason_is_upstream_unavailable_never_a_null_why() {
+        // Every recorded edge.selected carries `reason` (the module docs), so
+        // losing it is the C9 shape change, not a `"why": null`.
+        let mut page: Value = serde_json::from_str(PAGE_ONE).expect("fixture");
+        page["data"][0]["properties"]
+            .as_object_mut()
+            .expect("properties")
+            .remove("reason");
+        let error = run(
+            &SchedulerStub::no_row(),
+            &OnePage(page),
+            &args(json!({"run_id": RUN_ID})),
+        )
+        .expect_err("reason is required");
+        assert_eq!(error.code, Code::UpstreamUnavailable);
+        assert!(error.message.contains("reason"), "{}", error.message);
         assert!(error.message.contains("GET /runs/{id}/events"), "{}", error.message);
     }
 

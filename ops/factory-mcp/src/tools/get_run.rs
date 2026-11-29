@@ -499,6 +499,20 @@ mod tests {
     }
 
     #[test]
+    fn a_non_null_pending_control_passes_through() {
+        // C10: `pending_control` appears only when non-null — pin the non-null
+        // half too, so dropping the field entirely cannot stay green.
+        let mut record: Value = serde_json::from_str(RUN_LIVE).expect("fixture");
+        record["lifecycle"]["pending_control"] = json!({"kind": "cancel"});
+        let fabro =
+            FabroStub { run: (200, record.to_string()), stages: (200, STAGES_LIVE.to_string()) };
+        let value: Value = call(&Stub::no_row(), &fabro)
+            .map(|out| serde_json::from_str(&out).expect("valid JSON"))
+            .expect("a result, not an error");
+        assert_eq!(value["pending_control"], json!({"kind": "cancel"}));
+    }
+
+    #[test]
     fn a_run_in_neither_source_is_not_found_with_the_coverage_sentence() {
         let error = call(&Stub::no_row(), &FabroStub::no_run()).expect_err("no run anywhere");
         assert_eq!(error.code.as_str(), "not_found");

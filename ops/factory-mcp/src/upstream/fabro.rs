@@ -7,10 +7,13 @@
 //!
 //! - `GET /runs/{id}`: `lifecycle.status.{kind, reason}`, `lifecycle.error`,
 //!   `lifecycle.pending_control`, `timestamps.last_event_at`,
-//!   `workflow.graph_name` and `repository.name` (F9). `reason`, `error`,
+//!   `workflow.graph_name` and `repository.name` (F9). `error`,
 //!   `pending_control`, `last_event_at`, `graph_name` and `name` are all
 //!   nullable in the recording, so they parse as required-but-nullable keys:
 //!   a missing key is the C9 shape error, a `null` stays `null` (C8).
+//!   `status.reason` is the exception: a live run's status has no `reason`
+//!   key at all (`{"kind":"running"}`), so that one key is optional (see
+//!   [`Status`]).
 //! - `GET /runs/{id}/stages`: `data[]` of `{node_id, visit, status,
 //!   started_at, …}` (F9).
 //! - `GET /runs/{id}/events?limit=&since_seq=`: `data[]` of `{seq, ts, event,
