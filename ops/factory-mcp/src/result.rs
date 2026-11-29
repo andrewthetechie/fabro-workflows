@@ -246,6 +246,78 @@ impl Capped {
     }
 }
 
+impl Capped {
+    /// C8 for an object with one long text field that is *cut* rather than
+    /// dropped (`get_precheck`'s evidence, task 08): the `fields` render in
+    /// order, then `"<text_name>": "<text>"`. When the whole does not fit,
+    /// the text is cut at the last char boundary that does and the result
+    /// carries `"truncated": {"shown": <bytes kept>, "total": <bytes>, "see":
+    /// see}`. At a cut of zero the block is emitted even when the fixed
+    /// fields alone are over — they are the tool's own design budget, as in
+    /// [`Capped::list`].
+    pub fn object_cut_text(
+        fields: Vec<(String, Value)>,
+        text_name: &str,
+        text: &str,
+        see: &str,
+    ) -> String {
+        let head = || {
+            let mut out = String::from("{");
+            for (name, value) in &fields {
+                out.push_str(&compact(name));
+                out.push(':');
+                out.push_str(&compact(value));
+                out.push(',');
+            }
+            out.push_str(&compact(&text_name));
+            out.push(':');
+            out
+        };
+        let render = |kept: &str, truncated: Option<&str>| -> String {
+            let mut out = head();
+            out.push_str(&compact(&kept));
+            if let Some(block) = truncated {
+                out.push(',');
+                out.push_str(block);
+            }
+            out.push('}');
+            out
+        };
+
+        let whole = render(text, None);
+        if whole.len() <= RESULT_CAP {
+            return whole;
+        }
+        // The block for a given cut, and whether that cut fits. Escaping
+        // makes the fitting length non-obvious, so it is found by binary
+        // search over the char boundaries rather than estimated.
+        let block = |shown: usize| {
+            format!("\"truncated\":{}", json!({"shown": shown, "total": text.len(), "see": see}))
+        };
+        let fits = |shown: usize| render(&text[..shown], Some(&block(shown))).len() <= RESULT_CAP;
+        let mut lo = 0usize;
+        let mut hi = text.len(); // with the block added, this does not fit
+        while lo < hi {
+            // Floor, so `mid < hi` always: with `hi - lo == 1` there is no
+            // index left between them and `lo` is the answer (`hi` never
+            // fits — the block only adds bytes to the whole that didn't).
+            let mut mid = lo + (hi - lo) / 2;
+            while !text.is_char_boundary(mid) {
+                mid -= 1; // `lo` is always a boundary, so this stops at `lo`
+            }
+            if mid == lo {
+                break;
+            }
+            if fits(mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        render(&text[..lo], Some(&block(lo)))
+    }
+}
+
 /// One field of a [`Capped::object_fields`] result: a plain value, or a nested
 /// object whose own fields the same drop order can name.
 pub enum ObjField {
@@ -481,6 +553,43 @@ mod tests {
         let fields = vec![ObjField::Object("summary".to_string(), Vec::new())];
         let out = Capped::object_fields(fields, &[], "raw-recipe");
         assert_eq!(out, "{\"summary\":{}}");
+    }
+
+    #[test]
+    fn a_text_field_is_cut_at_the_last_boundary_that_fits() {
+        let fields = vec![("verdict".to_string(), json!("ready"))];
+        // Fits whole: no truncated block.
+        let out = Capped::object_cut_text(fields.clone(), "evidence", "short text", "raw-recipe");
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(value["evidence"], json!("short text"));
+        assert!(value.get("truncated").is_none());
+
+        // Over the cap: the text is a prefix, the block counts the bytes.
+        let text = "x".repeat(9000);
+        let out = Capped::object_cut_text(fields.clone(), "evidence", &text, "raw-recipe");
+        assert!(out.len() <= RESULT_CAP, "{} bytes", out.len());
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        let kept = value["evidence"].as_str().expect("a string");
+        assert!(!kept.is_empty() && text.starts_with(kept), "a prefix of the text");
+        assert_eq!(value["truncated"]["shown"], json!(kept.len()));
+        assert_eq!(value["truncated"]["total"], json!(9000));
+        assert_eq!(value["truncated"]["see"], json!("raw-recipe"));
+        assert_eq!(value["verdict"], json!("ready"));
+
+        // A multi-byte character at the cut survives whole.
+        let text = "\u{e9}".repeat(9000);
+        let out = Capped::object_cut_text(fields.clone(), "evidence", &text, "raw-recipe");
+        assert!(out.len() <= RESULT_CAP);
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        let kept = value["evidence"].as_str().expect("a string");
+        assert!(kept.chars().all(|c| c == '\u{e9}'), "char-boundary cut");
+
+        // A text that escapes heavily still converges under the cap.
+        let text = "\"\n".repeat(9000);
+        let out = Capped::object_cut_text(fields, "evidence", &text, "raw-recipe");
+        assert!(out.len() <= RESULT_CAP, "{} bytes", out.len());
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert!(value["truncated"]["shown"].as_u64().expect("shown") > 0);
     }
 
     #[test]

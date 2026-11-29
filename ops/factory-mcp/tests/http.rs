@@ -328,17 +328,14 @@ fn one_bad_argument_per_input_rule() {
 /// Step 5: every not-yet-built tool, called through the rmcp router with
 /// valid inputs, answers `is_error: true` with the C9 placeholder code
 /// (`get_factory_map` (task 04), `list_runs` and `get_run` (tasks 05 and 06),
-/// `get_run_routing` (task 06) and the four scheduler tools (task 07) are
-/// built and have their own tests).
+/// `get_run_routing` (task 06), the four scheduler tools (task 07) and the
+/// two GitHub tools (task 08) are built and have their own tests).
 #[test]
 fn every_stub_answers_the_not_built_placeholder() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
     let calls: Vec<(&str, Value)> = vec![
-        ("list_issues", json!({"repo": "owner/repo-a", "labels": ["agent"], "state": "open"})),
-        ("get_precheck", json!({})),
-        ("get_precheck", json!({"repo": "owner/repo-a", "issue": 5})),
         ("cancel_run", json!({"run_id": RUN_ID})),
         ("set_pool_drain", json!({"pool": "coders-a", "drained": true})),
     ];
@@ -394,7 +391,11 @@ fn get_factory_map_answers_over_http() {
 /// scheduler failure is a transport one, so C9's degradation hands it to
 /// fabro — which is down too, and is the route the error names. The four
 /// scheduler tools (task 07) answer the same way, each naming its first
-/// route.
+/// route, and so does `get_precheck`'s calibration form (task 08). The
+/// GitHub-backed calls (`list_issues`, `get_precheck` with a repo) are not
+/// router-tested: GitHub's base URL is a constant, not configuration (C7),
+/// so a router call would leave the loopback — their behaviour is pinned by
+/// the tools' unit tests against stub clients.
 #[test]
 fn the_built_tools_are_wired_to_their_upstreams() {
     let base = spawn_server();
@@ -413,6 +414,7 @@ fn the_built_tools_are_wired_to_their_upstreams() {
             json!({"from": "2026-11-01", "by_workflow": true}),
             "GET /api/scorecard/workflows",
         ),
+        ("get_precheck", json!({}), "GET /api/background/calibration"),
     ] {
         let result = mcp.call(tool, arguments.clone());
         let text = result["content"][0]["text"].as_str().expect("text");

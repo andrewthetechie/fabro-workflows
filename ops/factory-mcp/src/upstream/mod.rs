@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::result::ToolError;
 
 pub mod fabro;
+pub mod github;
 pub mod scheduler;
 
 /// Deserialize a required-but-nullable field. The `deserialize_with` (with no
@@ -77,6 +78,8 @@ impl UpstreamError {
             ureq::Error::Timeout(_) => format!("timed out after {} s", CALL_TIMEOUT.as_secs()),
             ureq::Error::HostNotFound => "host not found".to_string(),
             ureq::Error::ConnectionFailed => "connection failed".to_string(),
+            // A TLS handshake failure arrives here too (ureq wraps the
+            // rustls error in `Io`); the rustls message names no URI (C5).
             ureq::Error::Io(io) => format!("io error ({io})"),
             _ => "request failed".to_string(),
         };
@@ -147,6 +150,27 @@ impl Upstream {
         let mut request = self.agent.get(url);
         if let Some(token) = bearer {
             request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        for (key, value) in query {
+            request = request.query(key, value);
+        }
+        Self::finish(route, request.call())
+    }
+
+    /// GET `url` with query pairs and arbitrary headers (task 08: the GitHub
+    /// client sends its Accept, API version, User-Agent and Authorization).
+    /// Same status contract as `get`; a header value never reaches an error
+    /// (C5).
+    pub fn get_with(
+        &self,
+        route: &str,
+        url: &str,
+        query: &[(&str, String)],
+        headers: &[(&str, String)],
+    ) -> Result<(u16, String), UpstreamError> {
+        let mut request = self.agent.get(url);
+        for (name, value) in headers {
+            request = request.header(*name, value);
         }
         for (key, value) in query {
             request = request.query(key, value);

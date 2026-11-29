@@ -1,0 +1,24 @@
+[
+ {
+  "id": 6788713169,
+  "html_url": "https://github.com/owner/repo-a/issues/179#issuecomment-6788713169",
+  "body": "Body A",
+  "user": {
+   "login": "user-a"
+  },
+  "author_association": "OWNER",
+  "created_at": "2026-11-11T06:21:45Z",
+  "updated_at": "2026-11-11T06:21:45Z"
+ },
+ {
+  "id": 6797199262,
+  "html_url": "https://github.com/owner/repo-a/issues/179#issuecomment-6797199262",
+  "body": "Body B",
+  "user": {
+   "login": "user-a"
+  },
+  "author_association": "OWNER",
+  "created_at": "2026-11-11T13:31:48Z",
+  "updated_at": "2026-11-11T13:31:48Z"
+ }
+]
