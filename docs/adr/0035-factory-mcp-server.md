@@ -1,8 +1,10 @@
 # A host-side factory MCP server answers the operator's questions through the scheduler's API
 
-**Status:** proposed (2026-11-28, issue #83). Accepted when `docs/plans/factory-mcp/12-review-deploy.md`
-passes its live verification. Every decision is the operator's, from the planning session of
-2026-11-28. Contracts: `docs/plans/factory-mcp/00-overview-and-contracts.md`.
+**Status:** accepted (2026-11-29, issue #83). Proposed 2026-11-28; accepted after
+`docs/plans/factory-mcp/12-review-deploy.md`'s live verification on 2026-11-29: `make check-host`
+green, smoke step included, and every tool called once against the deployed server at `07864a7`,
+each under 8192 bytes, with both O4 write probes. Every decision is the operator's, from the
+planning session of 2026-11-28, except D7 (2026-11-29, task 12's review). Contracts: `docs/plans/factory-mcp/00-overview-and-contracts.md`.
 
 An agent that reviews, troubleshoots or plans against this factory starts every session with the
 same reading. That is `AGENTS.md`, `CONTEXT.md` and `docs/agents/`, about 1,700 lines, then ssh to
