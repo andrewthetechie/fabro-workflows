@@ -56,6 +56,8 @@ The stage has a time limit, and a plan exists only once `submit` has written it.
 section and a "Done when" line disagree, this section wins.
 
 - About 40 tool calls. At 40, stop and call `submit` with what you have.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - Open each cited range once. What you have confirmed stays confirmed.
 - Choose between two designs once. The coder is better served by one clear plan than by a
   comparison.

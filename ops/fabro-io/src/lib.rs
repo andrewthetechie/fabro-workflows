@@ -7,6 +7,7 @@ pub mod boxclaim;
 pub mod cli;
 pub mod code;
 pub mod common;
+pub mod deadline;
 pub mod flakeradar;
 pub mod gitguard;
 pub mod gitsafe;

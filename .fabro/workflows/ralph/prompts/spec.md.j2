@@ -89,6 +89,8 @@ section and a "Done when" line disagree, this section wins.
 
 - About 45 tool calls for the whole review. At 45, stop checking and call `submit` with what
   you have. Trace the acceptance criteria first.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - A checklist item you did not get to trace has no verdict: it is not a finding, and it is not
   a reason for `needs_human_review`. Name it in `summary`.
 - Step 5 is one pass: verify each candidate finding once, then keep it or drop it for good.

@@ -6,7 +6,7 @@ Usage:
   check-graph-invariants.py --dump FILE.fabro   print the reader's statements in fabro parse's shape
   check-graph-invariants.py --normalize         normalize a `fabro parse` JSON read from stdin
 
-A package is a directory with a workflow.toml. Every package's root graph gets R1-R9 and R11-R19;
+A package is a directory with a workflow.toml. Every package's root graph gets R1-R9 and R11-R20;
 every `_shared/*/*.fabro` phase gets the file rules (the reader, R6, R8, R9 and R12). Each violation prints as
 `<package> <rule> <node or hook> <why>`, then `VIOLATIONS: N`. Exit status is min(N, 125).
 
@@ -15,7 +15,8 @@ stage's `box` value in the Stage manifest agrees with the stylesheet that decide
 no `-bg` model is a fallback key or target, the four coder loops carry the `box-claim` hook and
 write the run's box file while no other package does, and a box-only package names no model but
 the run's `-bg` pool, guards itself with `box-guard`, and has no run branch. R17 is the leased box
-run, R18 the `stage-end` hooks, and R19 `ralph-v2`'s per-Task review loop (ADR 0034).
+run, R18 the `stage-end` hooks, R19 `ralph-v2`'s per-Task review loop (ADR 0034), and R20 the
+soft deadline's `fabro-io deadline` hook (#97).
 
 Standard library only (Python 3.11+, tomllib). It reads the graphs itself, so it runs offline
 in `make check`. `make check-host` proves the reader agrees with `fabro parse` on the eighteen
@@ -896,6 +897,82 @@ def r18_stage_end_hooks(package: str, hooks: list[dict], import_ids: dict[str, s
     return out
 
 
+# The soft deadline's hook line (#97): the script is the exit-code wrapper around
+# `fabro-io deadline`, which exits 2 to block and must never fail a stage by any other code.
+DEADLINE_SCRIPT = re.compile(r"fabro-io deadline ((?:\S+ )*\S+); \[ \$\? -eq 2 \] && exit 2; exit 0")
+DEADLINE_SPEC = re.compile(r"([A-Za-z0-9_.\-]+)=([1-9][0-9]*)(?:/([1-9][0-9]*))?")
+# Minutes the node's own timeout must exceed the soft deadline by: the model needs time after
+# the refusal to read it, call `submit` and have the result validated.
+DEADLINE_MARGIN_MIN = 10
+
+
+def r20_soft_deadline(package: str, hooks: list[dict], root: Graph, manifest: dict | None,
+                      import_ids: dict[str, str]) -> list[tuple]:
+    """R20: a `fabro-io deadline` hook is the exact hook, names only box agent stages of the root
+    graph, and leaves each one time to submit before its node timeout (invariants-graph.md, the
+
+    The hook refuses every tool call but `submit` and `inputs` once a stage has run past its
+    minutes, so the model submits what it has instead of reasoning into the node's wall-clock
+    timeout and losing it. The hook's fields are fixed because a wrong one fails silently: a
+    non-blocking hook cannot refuse anything, a hook outside the sandbox cannot see
+    `stage.json`, and a script that does not turn exit 2 into exit 2 (or turns every other code
+    into 0) stops the stage on a hook error. The matcher is the listed nodes and no others. A
+    hosted stage may not be listed: no box is serving it, so the deadline is for a reason that
+    does not apply. `MIN + 10` minutes must fit inside the node's `timeout`, so the refusal
+    arrives while the node can still finish, and `RERUN_MIN` is at most `MIN` because a `stage-end`
+    re-run follows a session that already spent its time. A package with no such hook passes.
+    """
+    have = [h for h in hooks if re.search(r"fabro-io\s+deadline", h.get("script") or "")]
+    if not have:
+        return []
+    out: list[tuple] = []
+    for extra in have[1:]:
+        out.append(("R20", extra.get("id") or "hook", "is a second `fabro-io deadline` hook; a package has one"))
+    hook = have[0]
+    hid = hook.get("id") or "hook"
+    for key, want in (("event", "pre_tool_use"), ("blocking", True), ("sandbox", True), ("timeout", "5s")):
+        if hook.get(key) != want:
+            out.append(("R20", hid, f"has {key}={hook.get(key)!r}, not {want!r}"))
+    match = DEADLINE_SCRIPT.fullmatch((hook.get("script") or "").strip())
+    if match is None:
+        out.append(("R20", hid, "script is not `fabro-io deadline SPECS; [ $? -eq 2 ] && exit 2; exit 0`"))
+        return out
+    specs: list[tuple[str, int, int]] = []
+    for arg in match.group(1).split(" "):
+        spec = DEADLINE_SPEC.fullmatch(arg)
+        if spec is None:
+            out.append(("R20", hid, f"SPEC {arg!r} is not NODE=MIN or NODE=MIN/RERUN_MIN in positive minutes"))
+            continue
+        minutes = int(spec.group(2))
+        specs.append((spec.group(1), minutes, int(spec.group(3) or minutes)))
+    nodes = [node for node, _, _ in specs]
+    if len(set(nodes)) != len(nodes):
+        out.append(("R20", hid, "names a node more than once"))
+    if nodes != sorted(nodes):
+        out.append(("R20", hid, "SPECS are not sorted by node id"))
+    if hook.get("matcher") != "^(" + "|".join(sorted(nodes)) + ")$":
+        out.append(("R20", hid, f"matcher is not exactly the SPEC nodes: {'^(' + '|'.join(sorted(nodes)) + ')$'}"))
+    boxes = manifest_boxes(package, manifest, import_ids)
+    for node, minutes, rerun in specs:
+        attrs = root.nodes.get(node)
+        if attrs is None or not is_agent_stage(attrs):
+            out.append(("R20", node, "is not an agent node of the package's root graph"))
+            continue
+        if boxes.get(node) is not True:
+            out.append(("R20", node, f"is not a box stage (manifest `box` is {box_name(boxes.get(node, False))}); "
+                                     "a hosted or arm-split stage has no box to wait on"))
+        if rerun > minutes:
+            out.append(("R20", node, f"RERUN_MIN {rerun} is larger than MIN {minutes}"))
+        timeout = dur(attrs.get("timeout"))
+        if timeout is None:
+            out.append(("R20", node, f"timeout {attrs.get('timeout') or 'unset'} is not Ns, Nm or Nh, "
+                                     "so the deadline has no wall-clock limit to stay inside"))
+        elif (minutes + DEADLINE_MARGIN_MIN) * 60 > timeout:
+            out.append(("R20", node, f"{minutes} + {DEADLINE_MARGIN_MIN} minutes does not fit inside "
+                                     f"timeout {attrs['timeout']}"))
+    return out
+
+
 # The coder loops: the packages whose box stages a `box-claim` hook must precede
 # (more-local-inference D1, C4). `ralph-v2` is the trial's second arm (ADR 0034, E2): it is
 # a coder loop from the day it exists, though nothing dispatches it until task 10.
@@ -1738,6 +1815,7 @@ def package_violations(pkg_dir: Path, workflows: Path) -> tuple[list[tuple], int
     out += [(package, *v) for v in r16_background_packages(package, root, nodes, hooks, t)]
     out += [(package, *v) for v in r17_leased_box_packages(package, root, nodes, hooks, t, manifest)]
     out += [(package, *v) for v in r18_stage_end_hooks(package, hooks, import_ids, manifest)]
+    out += [(package, *v) for v in r20_soft_deadline(package, hooks, root, manifest, import_ids)]
     out += [(package, *v) for v in r8_routing(root.nodes)]
     out += [(package, *v) for v in r9_needs_human_reason(root)]
     out += [(package, *v) for v in r12_fallback_edge(root)]

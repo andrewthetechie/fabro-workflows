@@ -178,6 +178,73 @@ def test_ralph_plan_gate(ck, tmp_path):
     ck("pg no receipt: names submit", "1", count("submit tool", st["out"]))
 
 
+def test_ralph_plan_gate_size(ck, tmp_path):
+    """Issues #96, #98: the planner declares `tests` per Task; plan_gate records the Tasks over
+    the limit of 8 in plan_size.json, and plan_review_gate sends them back to be split."""
+    T = tmp_path / "ralph-plan-size"
+    gate = stage_r(ck, "plan_gate", T)
+    mkreadok(T, "ok1")
+    st = {}
+
+    def task(i, tests=None):
+        t = jq_n('{id:$i,title:("Title " + $i),body:"b",acceptance:["a"],files:[],covers:["c"],context:"## Plan\n1. path:1-2 do it"}', "--arg", "i", i)
+        if tests is None:
+            return t
+        return jq_n("$t + {tests: $n}", "--argjson", "t", t, "--argjson", "n", json.dumps(tests))
+
+    def go(tasks):
+        for p in list(T.glob("*.json")) + [T / "plan_attempts"]:
+            rm(p)
+        body = jq_n("{disposition:\"ready\",summary:\"s\",contradictions:[],checks:[],tasks:$t}", "--argjson", "t", "[" + ",".join(tasks) + "]")
+        write(T / "task_list.json", jq("._io.visit=$v", body, args=["--arg", "v", "ok1"], raw=False, pipe=True) + "\n")
+        r = sh(gate)
+        st.update(out=r.out, rc=r.rc, j=lastjson(r.out))
+
+    size = lambda f: jq(f, file=T / "plan_size.json")
+
+    go([task("t1", 3), task("t2", 22), task("t3", 8)])
+    ck("pg size: exits 0", "0", st["rc"])
+    ck("pg size: still ready", "ready", ctx(st["j"], "plan_status"))
+    ck("pg size: the limit is 8", "8", size(".limit_tests"))
+    ck("pg size: one Task at 22 tests is listed", "t2|Title t2|22", size('.oversized | map(.id + "|" + .title + "|" + (.tests | tostring)) | join(",")'))
+    ck("pg size: and only it (8 is not over)", "1", size(".oversized | length"))
+    ck("pg size: plan_oversized is published", "1", ctx(st["j"], "plan_oversized"))
+    ck("pg size: stderr names the Task and its count", "1", count("plan: 1 Task(s) over the size limit of 8 test functions: t2 (22); plan_review_gate sends them back to be split", st["out"], flags="F"))
+    ck("pg size: one routing object", "1", count("context_updates", st["out"]))
+    ck("pg size: the Task keeps its tests in tasks.json", "22", jq(".[1].tests", file=T / "tasks.json"))
+
+    go([task("t1", 8), task("t2", 0), task("t3", 5)])
+    ck("pg size ok: an empty list", "0", size(".oversized | length"))
+    ck("pg size ok: the file is still written", "8", size(".limit_tests"))
+    ck("pg size ok: plan_oversized 0", "0", ctx(st["j"], "plan_oversized"))
+    ck("pg size ok: nothing on stderr about size", "0", count("size limit", st["out"], flags="F"))
+
+    go([task("t1"), task("t2", 9), task("t3", "many")])
+    ck("pg size: a Task with no tests counts as 0, a non-number as 0", "t2", size('[.oversized[].id] | join(",")'))
+    ck("pg size: and plan_oversized counts one", "1", ctx(st["j"], "plan_oversized"))
+
+    go([task(f"t{i}", 1) for i in range(1, 9)] + [task("t9", 30)])
+    ck("pg size remainder: a Task past the first eight is not listed", "0", size(".oversized | length"))
+    ck("pg size remainder: it is in the remainder", "t9", jq(".[0].id", file=T / "remainder.json"))
+    ck("pg size remainder: plan_oversized 0", "0", ctx(st["j"], "plan_oversized"))
+
+    # Non-ready statuses publish 0.
+    write(T / "task_list.json", jq("._io.visit=$v", jq_n('{disposition:"redundant",summary:"s",contradictions:[],tasks:[]}'), args=["--arg", "v", "ok1"], raw=False, pipe=True) + "\n")
+    ck("pg size redundant: plan_oversized 0", "0", ctx(lastjson(sh(gate).out), "plan_oversized"))
+
+    # The KEEP path (a repair turn that wrote nothing valid) leaves the first pass's file alone.
+    go([task("t1", 22)])
+    write(T / "plan_size.json", jq_n('{limit_tests:8,oversized:[{id:"keep",title:"k",tests:99}]}') + "\n")
+    write(T / "plan_review/previous_task_list.json", "{}\n")
+    write(T / "task_list.json", jq_n('{disposition:"ready",summary:"s",contradictions:[],tasks:[]}') + "\n")
+    rm(T / "plan_attempts")
+    sh(gate)
+    r = sh(gate)
+    ck("pg size keep: the first plan stands", "ready", ctx(lastjson(r.out), "plan_status"))
+    ck("pg size keep: plan_size.json is untouched", "keep", size(".oversized[0].id"))
+    ck("pg size keep: plan_oversized 0", "0", ctx(lastjson(r.out), "plan_oversized"))
+
+
 def test_ralph_edges(ck):
     redg = edges(RAPH)
     pg = "\n".join(l[len("plan_gate->"):] for l in redg.split("\n") if l.startswith("plan_gate->"))
@@ -1787,7 +1854,7 @@ def test_ralph_plan_review_prep(ck, tmp_path):
     repo.mkdir()
     write(repo / "AGENTS.md", "rules\n")
     prep = stage_r(ck, "plan_review_prep", T)
-    tasks = jq_n('[{id:"t1",title:"A",body:"b",acceptance:["a"],files:["x"],covers:["c"],context:"ctx",source:"plan",round:0,status:"open",iterations:0,misses:0}]')
+    tasks = jq_n('[{id:"t1",title:"A",body:"b",acceptance:["a"],files:["x"],covers:["c"],context:"ctx",tests:22,source:"plan",round:0,status:"open",iterations:0,misses:0}]')
     write(T / "tasks.json", tasks + "\n")
     write(T / "criterion_checks.json", "[]\n")
     write(T / "plan_review.json", "{}\n")
@@ -1799,7 +1866,8 @@ def test_ralph_plan_review_prep(ck, tmp_path):
     ck("pr prep v1: the counter is on disk", "1", cat(T / "plan_review_visits"))
     ck("pr prep v1: a stale result is deleted", "absent", present(T / "plan_review.json"))
     ck("pr prep v1: plan.json holds the Task as a coder sees it", "t1|ctx", jq('[.tasks[0].id, .tasks[0].context] | join("|")', file=T / "plan_review/plan.json"))
-    ck("pr prep v1: and none of the loop's bookkeeping", "id,title,body,acceptance,files,covers,context".replace(",", "|"), jq('.tasks[0] | keys_unsorted | join("|")', file=T / "plan_review/plan.json"))
+    ck("pr prep v1: and none of the loop's bookkeeping", "id,title,body,acceptance,files,covers,context,tests".replace(",", "|"), jq('.tasks[0] | keys_unsorted | join("|")', file=T / "plan_review/plan.json"))
+    ck("pr prep v1: plan.json carries the declared test count", "22", jq(".tasks[0].tests", file=T / "plan_review/plan.json"))
     ck("pr prep v1: no checks.json when the plan names none", "absent", present(T / "plan_review/checks.json"))
     ck("pr prep v1: standards docs listed", "AGENTS.md", cat(T / "plan_review/standards_docs.txt").strip())
 
@@ -1899,6 +1967,93 @@ def test_ralph_plan_review_gate(ck, tmp_path):
     ck("pr gate garbage result: fails the node", "1", st["rc"])
     setup([], decision="maybe"); go()
     ck("pr gate unknown decision: fails the node", "1", st["rc"])
+
+
+def test_ralph_plan_review_gate_size(ck, tmp_path):
+    """Issues #96, #98: an oversized Task in plan_size.json sends the plan back through the one
+    repair turn, whatever the reviewer decided."""
+    T = tmp_path / "ralph-plan-review-gate-size"
+    (T / "plan_review").mkdir(parents=True)
+    gate = stage_r(ck, "plan_review_gate", T)
+    R = T / "plan_review.json"
+    st = {}
+
+    def finding(i, sev):
+        return {"id": i, "severity": sev, "lens": "readiness", "requirement": "r", "message": f"msg {i}", "files": ["a.py"], "evidence": "a.py:1"}
+
+    over = lambda *ts: json.dumps({"limit_tests": 8, "oversized": [{"id": i, "title": t, "tests": n} for i, t, n in ts]})
+
+    def setup(findings, size, visits="1"):
+        for p in (R, T / "task_list.json", T / "stuck_reason.md", T / "plan_size.json", T / "plan_review/findings.md", T / "plan_review/previous_task_list.json"):
+            rm(p)
+        errs = [f for f in findings if f["severity"] == "error"]
+        body = {"decision": "repair" if errs else "pass", "paraphrase": {"plan": "p", "system": "s"}, "findings": findings, "_io": {"stage": "plan_review", "visit": "v1"}}
+        write(R, jq_n("$b", "--argjson", "b", json.dumps(body)) + "\n")
+        write(T / "task_list.json", jq_n('{disposition:"ready",summary:"first",tasks:[],contradictions:[],checks:[]}') + "\n")
+        write(T / "plan_review_visits", visits + "\n")
+        write(T / ".io/stage.json", json.dumps({"visit": "v1"}))
+        if size is not None:
+            write(T / "plan_size.json", size + "\n")
+
+    def go():
+        r = sh(gate)
+        st.update(out=r.out, rc=r.rc, j=lastjson(r.out))
+
+    route = lambda: ctx(st["j"], "plan_review_route")
+    findings = lambda: cat(T / "plan_review/findings.md")
+    record = lambda v: cat(T / f"plan_review/record_{v}.md")
+
+    setup([], over(("t4", "Port the lifecycle tests", 22))); go()
+    ck("pr gate size v1: exits 0", "0", st["rc"])
+    ck("pr gate size v1: a reviewer pass still routes repair", "repair", route())
+    ck("pr gate size v1: stderr names both counts", "1", count("0 error finding(s) and 1 oversized Task(s); one planner repair turn follows", st["out"], flags="F"))
+    ck("pr gate size v1: the pass-with-oversize is logged", "1", count("1 Task(s) over the size limit of 8 test functions", st["out"], flags="F"))
+    ck("pr gate size v1: findings.md has the SIZE section", "1", count("^## SIZE-t4 [(]size[)]$", findings()))
+    ck("pr gate size v1: with the Task, title and count", "1", count('Task t4 ("Port the lifecycle tests") writes or ports 22 test functions, and the limit is 8 per Task. Split it into Tasks of at most 8 test functions each, every one leaving the build and its tests green.', findings(), flags="F"))
+    ck("pr gate size v1: no reviewer error section", "0", count("^## PR-", findings()))
+    ck("pr gate size v1: the header claims no reviewer found anything", "0", count("reviewer", findings(), flags="F"))
+    ck("pr gate size v1: the header is the new one", "# Plan findings", head1(T / "plan_review/findings.md"))
+    ck("pr gate size v1: the first list is kept for the planner", "first", jq(".summary", file=T / "plan_review/previous_task_list.json"))
+    ck("pr gate size v1: the planner's contract is deleted", "absent", present(T / "task_list.json"))
+    ck("pr gate size v1: the record has the Size line", "1", count("^Size: 1 Task(s) over the limit$", record(1)))
+
+    setup([finding("PR-001", "error")], over(("t2", "A", 12), ("t5", "B", 9))); go()
+    ck("pr gate size+errors: repair", "repair", route())
+    ck("pr gate size+errors: the reviewer's error section", "1", count("^## PR-001 [(]readiness[)]$", findings()))
+    ck("pr gate size+errors: both SIZE sections", "2", count("^## SIZE-", findings()))
+    ck("pr gate size+errors: errors come before sizes", "PR-001|SIZE-t2|SIZE-t5", "|".join(l.split()[1].split()[0] for l in findings().split("\n") if l.startswith("## ")))
+    ck("pr gate size+errors: stderr names both counts", "1", count("1 error finding(s) and 2 oversized Task(s)", st["out"], flags="F"))
+    ck("pr gate size+errors: the record has the Size line", "1", count("^Size: 2 Task(s) over the limit$", record(1)))
+
+    setup([finding("PR-001", "error")], over(("t4", "A", 22)), visits="2"); go()
+    ck("pr gate size v2: passes", "pass", route())
+    ck("pr gate size v2: no second repair turn", "absent", present(T / "plan_review/findings.md"))
+    ck("pr gate size v2: the oversized Task is recorded", "1", count("^Size: 1 Task(s) over the limit$", record(2)))
+    ck("pr gate size v2: the planner's list stays", "present", present(T / "task_list.json"))
+
+    setup([], over()); go()
+    ck("pr gate size none listed: passes", "pass", route())
+    ck("pr gate size none listed: Size 0", "1", count("^Size: 0 Task(s) over the limit$", record(1)))
+
+    setup([finding("PR-001", "error")], None); go()
+    ck("pr gate no plan_size.json: today's repair", "repair", route())
+    ck("pr gate no plan_size.json: no SIZE section", "0", count("^## SIZE-", findings()))
+    ck("pr gate no plan_size.json: the error section", "1", count("^## PR-001 ", findings()))
+    setup([], None); go()
+    ck("pr gate no plan_size.json: a clean review passes", "pass", route())
+    ck("pr gate no plan_size.json: Size 0", "1", count("^Size: 0 Task(s) over the limit$", record(1)))
+
+    for name, text in (("not json", "{not json"), ("empty", ""), ("an array", "[1,2]"), ("oversized is a string", '{"oversized":"many"}')):
+        setup([], text); go()
+        ck(f"pr gate malformed plan_size.json ({name}): passes", "pass", route())
+        ck(f"pr gate malformed plan_size.json ({name}): exits 0", "0", st["rc"])
+        setup([finding("PR-001", "error")], text); go()
+        ck(f"pr gate malformed plan_size.json ({name}): the reviewer's error still repairs", "repair", route())
+        ck(f"pr gate malformed plan_size.json ({name}): no SIZE section", "0", count("^## SIZE-", findings()))
+
+    # The fail-closed checks come first: a missing result stops the run whatever the size file says.
+    setup([], over(("t4", "A", 22))); rm(R); go()
+    ck("pr gate size: a missing result still fails the node", "1", st["rc"])
 
 
 def test_ralph_plan_gate_keeps_the_first_plan_when_a_repair_turn_fails(ck, tmp_path):

@@ -615,6 +615,119 @@ class LeasedBoxPackages(unittest.TestCase):
         self.assertEqual(cgi.LEASED_BOX_PACKAGES, ["issue-sharpen"])
 
 
+class SoftDeadline(unittest.TestCase):
+    """R20: the `fabro-io deadline` hook (#97) is exact, names only box agent stages of the root
+    graph, and fits MIN + 10 minutes inside each node's timeout."""
+
+    STYLESHEET = ("*        { model: glm-5.3; }\n"
+                  ".box     { model: {{ inputs.coder_pool | default('coders-a') }}; }")
+    WRAP = "; [ $? -eq 2 ] && exit 2; exit 0"
+    HOOK = {"id": "io-deadline", "event": "pre_tool_use", "matcher": "^(other|review)$", "blocking": True,
+            "sandbox": True, "timeout": "5s",
+            "script": "fabro-io deadline other=30 review=30/15" + WRAP}
+
+    def root(self, tmp: str, hooks: list[dict] | None = None, *, review_timeout: str | None = "45m",
+             review_box: object = True, with_manifest: bool = True) -> Path:
+        """A package of three root agent stages: `review` and `other` on the box, `hosted` not."""
+        root = Path(tmp) / "r"
+        pkg = root / ".fabro/workflows/dl"
+        pkg.mkdir(parents=True)
+        timeout = f', timeout="{review_timeout}"' if review_timeout else ""
+        (pkg / "workflow.fabro").write_text(
+            'digraph D {\n  graph [stall_timeout="90m", default_fidelity="truncate", model_stylesheet="'
+            + self.STYLESHEET + '"]\n'
+            '  start [shape=Mdiamond]\n  exit [shape=Msquare]\n'
+            f'  review [label="Review", prompt="Do it", class="box"{timeout}]\n'
+            '  other [label="Other", prompt="Do it", class="box", timeout="1h"]\n'
+            '  hosted [label="Hosted", prompt="Do it", timeout="45m"]\n'
+            '  start -> review -> other -> hosted -> exit\n}\n')
+        toml = '_version = 1\n[workflow]\ngraph = "workflow.fabro"\n' + "".join(
+            "\n[[run.hooks]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in h.items())
+            for h in hooks or [])
+        (pkg / "workflow.toml").write_text(toml)
+        if with_manifest:
+            io = root / ".fabro/workflows/_io"
+            io.mkdir()
+            stages = {"review": {"box": review_box}, "other": {"box": True}, "hosted": {"box": False}}
+            (io / "manifest.json").write_text(json.dumps({"workflows": {"dl": {"stages": stages}}, "phases": {}}))
+        return root
+
+    def found(self, hooks: list[dict] | None, **kw) -> list[tuple[str, str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            return [(rule, node) for _, rule, node, _ in cgi.run(self.root(tmp, hooks, **kw))]
+
+    def r20(self, hooks: list[dict] | None, **kw) -> list[tuple[str, str]]:
+        """Only R20's findings: R5 also reports a matcher that names no running node."""
+        return [(rule, node) for rule, node in self.found(hooks, **kw) if rule == "R20"]
+
+    def hook(self, **changes) -> dict:
+        return {**self.HOOK, **changes}
+
+    def test_a_package_with_no_deadline_hook_passes(self):
+        self.assertEqual(self.found(None), [])
+
+    def test_the_exact_hook_passes_every_rule(self):
+        self.assertEqual(self.found([self.HOOK]), [])
+
+    def test_a_timeout_of_exactly_min_plus_ten_passes_and_one_second_less_fails(self):
+        self.assertEqual(self.found([self.HOOK], review_timeout="2400s"), [])
+        self.assertEqual(self.r20([self.HOOK], review_timeout="2399s"), [("R20", "review")])
+
+    def test_any_changed_field_is_reported(self):
+        for field, value in (("event", "stage_start"), ("blocking", False), ("sandbox", False), ("timeout", "30s")):
+            with self.subTest(field=field):
+                self.assertEqual(self.r20([self.hook(**{field: value})]), [("R20", "io-deadline")])
+
+    def test_a_script_that_is_not_the_exact_wrapper_is_reported(self):
+        for script in ("fabro-io deadline other=30 review=30/15; exit 0",
+                       "fabro-io deadline other=30 review=30/15; [ $? -eq 2 ] && exit 2",
+                       "fabro-io deadline other=30 review=30/15",
+                       "fabro-io  deadline other=30 review=30/15" + self.WRAP):
+            with self.subTest(script=script):
+                self.assertEqual(self.r20([self.hook(script=script)]), [("R20", "io-deadline")])
+
+    def test_specs_that_are_unsorted_duplicated_or_malformed_are_reported(self):
+        for specs in ("review=30/15 other=30", "other=30 other=30 review=30", "other=30 review=0",
+                      "other=30 review=30/", "other=30 review", "other=30 review=3m"):
+            with self.subTest(specs=specs):
+                found = self.r20([self.hook(script=f"fabro-io deadline {specs}{self.WRAP}")])
+                self.assertTrue(found and {rule for rule, _ in found} == {"R20"}, found)
+
+    def test_a_matcher_that_is_not_exactly_the_spec_nodes_is_reported(self):
+        for matcher in ("^(review|other)$", "^(other)$", "^(other|review|hosted)$", "(other|review)", "^agent$"):
+            with self.subTest(matcher=matcher):
+                self.assertEqual(self.r20([self.hook(matcher=matcher)]), [("R20", "io-deadline")])
+
+    def test_a_node_that_is_not_an_agent_of_the_root_graph_is_reported(self):
+        for node in ("start", "phase.work", "ghost"):
+            with self.subTest(node=node):
+                specs = f"fabro-io deadline {node}=30{self.WRAP}"
+                self.assertIn(("R20", node), self.r20([self.hook(matcher=f"^({node})$", script=specs)]))
+
+    def test_a_hosted_stage_is_reported(self):
+        hook = self.hook(matcher="^(hosted)$", script=f"fabro-io deadline hosted=30{self.WRAP}")
+        self.assertEqual(self.r20([hook]), [("R20", "hosted")])
+
+    def test_a_stage_that_is_not_a_box_stage_in_the_manifest_is_reported(self):
+        self.assertEqual(self.found([self.HOOK], review_box="plan-arm"), [("R13", "review"), ("R20", "review")])
+        self.assertIn(("R20", "review"), self.r20([self.HOOK], with_manifest=False))
+
+    def test_a_timeout_too_close_to_the_deadline_is_reported(self):
+        self.assertEqual(self.r20([self.HOOK], review_timeout="39m"), [("R20", "review")])
+        self.assertEqual(self.r20([self.HOOK], review_timeout="1800s"), [("R20", "review")])
+
+    def test_a_node_with_no_timeout_or_an_unreadable_one_is_reported(self):
+        self.assertEqual(self.r20([self.HOOK], review_timeout=None), [("R20", "review")])
+        self.assertEqual(self.r20([self.HOOK], review_timeout="45"), [("R20", "review")])
+
+    def test_a_rerun_limit_above_the_limit_is_reported(self):
+        hook = self.hook(script=f"fabro-io deadline other=30 review=15/30{self.WRAP}")
+        self.assertEqual(self.r20([hook]), [("R20", "review")])
+
+    def test_a_second_deadline_hook_is_reported(self):
+        self.assertEqual(self.r20([self.HOOK, self.hook(id="again")]), [("R20", "again")])
+
+
 class Counts(unittest.TestCase):
     def test_spliced_counts_match_the_agents_baselines(self):
         self.assertEqual(cgi.spliced_counts(REAL), {

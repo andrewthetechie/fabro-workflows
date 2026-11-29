@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "task_list",
   "title": "task_list — the ralph plan's Task list and its disposition (docs/ralph C2)",
-  "description": "The ralph plan agent's output. It encodes plan_gate's shape checks at the structural level: the disposition enum, non-empty strings on every contradiction field, and the seven Task fields with a non-empty acceptance list and a 12,000-byte context, and at most four criterion checks. The cross-field rules (tasks only for ready, contradictions only for contradiction, unique ids, the remainder split at 8) are gate checks and stay in plan_gate, because a schema cannot see the other fields. _io is stamped by the server.",
+  "description": "The ralph plan agent's output. It encodes plan_gate's shape checks at the structural level: the disposition enum, non-empty strings on every contradiction field, and the eight Task fields with a non-empty acceptance list and a 12,000-byte context, and at most four criterion checks. The cross-field rules (tasks only for ready, contradictions only for contradiction, unique ids, the remainder split at 8) are gate checks and stay in plan_gate, because a schema cannot see the other fields. _io is stamped by the server.",
   "type": "object",
   "additionalProperties": false,
   "required": ["disposition", "summary", "contradictions", "tasks", "checks"],
@@ -55,7 +55,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "title", "body", "acceptance", "files", "covers", "context"],
+        "required": ["id", "title", "body", "acceptance", "files", "covers", "context", "tests"],
         "properties": {
           "id": {
             "type": "string",
@@ -89,6 +89,11 @@
             "minLength": 1,
             "maxLength": 12000,
             "description": "Markdown for the Iteration: '## Files and symbols', '## Plan' (one step per edit, each with path:N-M) and '## Done when'. excerpts copies every path:N-M it finds."
+          },
+          "tests": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many test functions the Task writes or ports, counted one by one; 0 when it writes none. plan_gate splits a Task over 8 through the repair turn."
           }
         }
       }

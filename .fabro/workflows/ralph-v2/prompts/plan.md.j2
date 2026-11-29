@@ -100,7 +100,10 @@ not a ceiling.
 - For a shared interface with several callers, use the skeleton-first sequence: land the
 compiling interface, then its implementation and tests, then the callers in at most two
 migration slices.
-- Size each Task so it can be checked on its own and one 60-minute session can finish it.
+- Size each Task for one coder session on the run's local model, about 30 minutes. The
+  coder's time grows with the number of tests it writes or ports, not with the number of
+  files: a Task writes or ports at most 8 test functions. Port a 22-function test class as
+  three Tasks of 7 or 8, each leaving the suite green. Record the count in `tests`.
 
 Complete this step when every Task is self-contained: a coder that reads only that Task,
 the issue, and `context` can start without asking anything.
@@ -186,12 +189,14 @@ Call `submit` with `disposition`, `summary`, `contradictions`, `tasks` and `chec
 `tasks` is non-empty only for `ready`; `contradictions` is non-empty only for
 `contradiction`; `checks` is `[]` unless the disposition is `ready` and step 6 found a
 criterion that needs one. Every Task carries `id`, `title`, `body`, `acceptance`, `files`,
-`covers` and `context`.
+`covers`, `context` and `tests`.
 
 - `id` is unique within this list, short and stable, e.g. `t1`. On a repair turn the same
 work keeps its id; Tasks the Refuter or the reviewers add later get ids of their own.
 - `title` is imperative and short; it becomes the commit subject's source.
 - `body` says what to change and why, in the reporter's terms.
+- `tests` is the number of test functions the Task writes or ports, counted one by one: 0
+  when it writes none. `plan_gate` compares it with the limit of 8.
 - `acceptance` is a list of checkable statements, each traceable to the issue. This is the
 definition of done for the Iteration that works the Task, so "works correctly" is not
 one.
@@ -201,8 +206,9 @@ immediately after a successful submit, and do not print the JSON.
 
 ## Repair turn
 
-When `inputs` returns `findings.md`, a fresh reviewer read your first Task list and found
-errors in it; `previous_task_list.json` is that list. This is your one repair turn.
+When `inputs` returns `findings.md`, your first Task list came back with errors: a fresh
+reviewer's, `plan_gate`'s size count, or both. `previous_task_list.json` is that list. This is
+your one repair turn.
 
 For each finding, do one of these and record which:
 
@@ -212,6 +218,12 @@ For each finding, do one of these and record which:
   `summary`, with the path, symbol or issue quote that shows it.
 - **Return the issue**: when the finding shows the issue contradicts itself, submit
   `contradiction` as *Contradictions* describes.
+
+A finding headed `SIZE-<id>` comes from `plan_gate`'s count, not from the reviewer, and it
+is fixed only by a split: cut that Task into Tasks within the limit, each one leaving the
+build and its tests green. The first part keeps the id, and each new part takes a new id
+(`t4b`, `t4c`) and its place right after it. A split that pushes the list past eight
+sends the last Tasks to the Remainder, as on the first turn.
 
 Keep every Task, id and citation the findings do not touch. Submit the complete list, as on
 the first turn.

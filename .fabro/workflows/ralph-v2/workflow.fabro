@@ -181,6 +181,7 @@ if [ \"$S\" = invalid ]; then
   if [ $A -lt 2 ]; then if [ $RM = 1 ]; then echo 'no valid Input receipt: write the result with the submit tool, not write_file' >&2; else echo 'task_list.json missing or invalid; rewrite it exactly per the contract' >&2; fi; exit 1; fi
 fi
 KEEP=''
+PO=0
 if [ \"$S\" = invalid ] && [ -s /tmp/fabro/plan_review/previous_task_list.json ]; then S=ready; KEEP=1; echo 'plan_gate: the repair turn wrote no valid Task list, so the first plan stands' >&2; fi
 echo 0 > /tmp/fabro/plan_attempts
 if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
@@ -190,6 +191,11 @@ if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
   NC=$(jq '.checks // [] | length' $F 2>/dev/null || echo 0)
   KC=$(jq length /tmp/fabro/criterion_checks.json 2>/dev/null || echo 0)
   if [ \"$NC\" != 0 ]; then echo 'plan: '$KC' of '$NC' criterion check(s) pass the allowlist, and criterion_checks runs them after the Final validation' >&2; fi
+  LT=8
+  jq --argjson lt $LT '{limit_tests: $lt, oversized: [.[] | select((((.tests // 0) | type) == \"number\") and ((.tests // 0) > $lt)) | {id, title, tests}]}' /tmp/fabro/tasks.json > /tmp/fabro/plan_size.json 2>/dev/null || echo '{\"limit_tests\":'$LT',\"oversized\":[]}' > /tmp/fabro/plan_size.json
+  PO=$(jq '.oversized | length' /tmp/fabro/plan_size.json 2>/dev/null || echo 0)
+  case \"$PO\" in '' | *[!0-9]*) PO=0 ;; esac
+  if [ \"$PO\" != 0 ]; then echo 'plan: '$PO' Task(s) over the size limit of '$LT' test functions: '\"$(jq -r '[.oversized[] | .id + \" (\" + (.tests | tostring) + \")\"] | join(\", \")' /tmp/fabro/plan_size.json)\"'; plan_review_gate sends them back to be split' >&2; fi
   echo 0 > /tmp/fabro/task_index
   MOVED=$(jq length /tmp/fabro/remainder.json 2>/dev/null || echo 0)
   if [ \"$MOVED\" != 0 ]; then echo 'plan: the first 8 Tasks run here and '$MOVED' go to the remainder, which file_remainder files as one issue after open_pr' >&2; fi
@@ -200,7 +206,7 @@ if [ \"$S\" = contradiction ]; then
   jq '{source: \"plan\", summary: (.summary // \"\"), items: [.contradictions[] | {criterion, non_goal, why: .needed_surface}]}' $F > /tmp/fabro/return.json
   QT=$(jq -r '[.items[] | \"- \" + .criterion + \" (conflicts with: \" + .non_goal + \")\"] | join(\"  \")' /tmp/fabro/return.json | tr -d '\"' | cut -c1-1200)
 fi
-jq -nc --arg s \"$S\" --arg q \"$QT\" '{context_updates:{plan_status:$s,triage_questions:$q}}'"]
+jq -nc --arg s \"$S\" --arg q \"$QT\" --argjson po \"$PO\" '{context_updates:{plan_status:$s,plan_oversized:$po,triage_questions:$q}}'"]
 
     // copy: ralph.plan_review_prep
     plan_review_prep [label="Prepare the plan review", shape=parallelogram, timeout="2m", output_schema="routing",
@@ -218,7 +224,7 @@ if [ $V -gt 2 ]; then
   exit 0
 fi
 rm -f $F/plan_review.json $P/plan.json $P/checks.json $P/standards_docs.txt
-jq '{tasks: [.[] | {id, title, body, acceptance, files, covers, context}]}' $F/tasks.json > $P/plan.json
+jq '{tasks: [.[] | {id, title, body, acceptance, files, covers, context, tests}]}' $F/tasks.json > $P/plan.json
 if [ -s $F/criterion_checks.json ] && [ \"$(jq length $F/criterion_checks.json 2>/dev/null || echo 0)\" != 0 ]; then cp $F/criterion_checks.json $P/checks.json; fi
 : > $P/standards_docs.txt
 for f in AGENTS.md CLAUDE.md CONTRIBUTING.md docs/adr; do
@@ -256,32 +262,53 @@ NERR=$(jq '[.findings[]? | select(.severity == \"error\")] | length' $R 2>/dev/n
 NWARN=$(jq '[.findings[]? | select(.severity == \"warning\")] | length' $R 2>/dev/null || echo 0)
 case \"$NERR\" in '' | *[!0-9]*) NERR=0 ;; esac
 case \"$NWARN\" in '' | *[!0-9]*) NWARN=0 ;; esac
-if [ \"$DEC\" = repair ] && [ \"$NERR\" = 0 ]; then echo 'plan_review: decision repair with no error finding; treated as pass' >&2; fi
+SZ=$F/plan_size.json
+NOVER=$(jq '[.oversized[]? | select(type == \"object\")] | length' $SZ 2>/dev/null || echo 0)
+case \"$NOVER\" in '' | *[!0-9]*) NOVER=0 ;; esac
+LT=$(jq -r '.limit_tests // empty' $SZ 2>/dev/null || echo 8)
+case \"$LT\" in '' | *[!0-9]*) LT=8 ;; esac
+if [ $NOVER -gt 0 ]; then echo 'plan_review: '$NOVER' Task(s) over the size limit of '$LT' test functions' >&2; fi
+if [ \"$DEC\" = repair ] && [ \"$NERR\" = 0 ] && [ $NOVER -eq 0 ]; then echo 'plan_review: decision repair with no error finding; treated as pass' >&2; fi
 if [ \"$DEC\" = pass ] && [ \"$NERR\" != 0 ]; then echo 'plan_review: decision pass with '$NERR' error finding(s); the errors decide' >&2; fi
 ROUTE=pass
-if [ $V -le 1 ] && [ $NERR -gt 0 ]; then ROUTE=repair; fi
+if [ $V -le 1 ] && { [ $NERR -gt 0 ] || [ $NOVER -gt 0 ]; }; then ROUTE=repair; fi
 cp $R $P/review_$V.json
 {
   echo \"### Plan review (visit $V)\"
   echo
   echo \"Decision $DEC; $NERR error(s), $NWARN warning(s); route $ROUTE.\"
   echo
+  echo \"Size: $NOVER Task(s) over the limit\"
+  echo
   jq -r '.findings[]? | \"- \" + .severity + \" \" + .id + \" (\" + .lens + \"): \" + .message' $R
 } > $P/record_$V.md
 if [ \"$ROUTE\" = repair ]; then
   cp $F/task_list.json $P/previous_task_list.json
-  jq -r 'def nl: [10] | implode;
-    [\"# Plan review findings\", \"\",
-     \"A fresh reviewer read the issue and your Task list, and found the errors below. Address each one: change the Task list, or say in the plan why the finding is wrong. Keep what was right.\", \"\"]
-    + [.findings[] | select(.severity == \"error\")
-       | \"## \" + .id + \" (\" + .lens + \")\" + nl + nl
-         + (if (.requirement // \"\") == \"\" then \"\" else \"Requirement: \" + .requirement + nl + nl end)
-         + .message + nl + nl
-         + \"Files: \" + ((.files // []) | join(\", \")) + nl + nl
-         + \"Evidence: \" + .evidence + nl]
-    | join(nl)' $R > $P/findings.md
+  {
+    echo '# Plan findings'
+    echo
+    echo 'Your Task list came back with the errors below. Address each one: change the Task list, or say in the plan why the finding is wrong. Keep what was right.'
+    echo
+    if [ $NERR -gt 0 ]; then
+      jq -r 'def nl: [10] | implode;
+        [.findings[] | select(.severity == \"error\")
+         | \"## \" + .id + \" (\" + .lens + \")\" + nl + nl
+           + (if (.requirement // \"\") == \"\" then \"\" else \"Requirement: \" + .requirement + nl + nl end)
+           + .message + nl + nl
+           + \"Files: \" + ((.files // []) | join(\", \")) + nl + nl
+           + \"Evidence: \" + .evidence + nl]
+        | join(nl)' $R
+    fi
+    if [ $NOVER -gt 0 ]; then
+      jq -r --argjson lt $LT 'def nl: [10] | implode; def q: [34] | implode;
+        [.oversized[]? | select(type == \"object\")
+         | \"## SIZE-\" + ((.id // \"\") | tostring) + \" (size)\" + nl + nl
+           + \"Task \" + ((.id // \"\") | tostring) + \" (\" + q + ((.title // \"\") | tostring) + q + \") writes or ports \" + ((.tests // 0) | tostring) + \" test functions, and the limit is \" + ($lt | tostring) + \" per Task. Split it into Tasks of at most \" + ($lt | tostring) + \" test functions each, every one leaving the build and its tests green.\" + nl]
+        | join(nl)' $SZ
+    fi
+  } > $P/findings.md
   rm -f $F/task_list.json
-  echo 'plan_review: '$NERR' error finding(s); one planner repair turn follows' >&2
+  echo 'plan_review: '$NERR' error finding(s) and '$NOVER' oversized Task(s); one planner repair turn follows' >&2
 else
   echo 'plan_review: visit '$V', '$NERR' error(s) and '$NWARN' warning(s) recorded in '$P'; the plan goes on unchanged' >&2
 fi
@@ -435,7 +462,8 @@ jq -nc --arg l \"$LOOP\" --argjson r \"${RUNG:-0}\" --arg p \"$PH\" --argjson rb
     // dossier refreshed against this checkout, one to four goals that together cover every
     // acceptance statement, the edge cases to test, and, for a Task that fixes a finding,
     // the class of the bug. 30m and max_retries=0 (P8): `task_plan_gate` owns the retry, one
-    // attempt with the reason the plan was rejected, and then a fallback plan.
+    // attempt with the reason the plan was rejected, and then a fallback plan. `io-deadline`
+    // cuts it to `submit` after 20m (10m in a re-run).
     task_plan [label="Plan the Task", class="task-plan", timeout="30m", max_retries=0, prompt="@prompts/task_plan.md.j2"]
 
     // C2's gate: everything the schema cannot say. The receipt; the dossier at most 14,000
@@ -1003,7 +1031,9 @@ jq -nc '{context_updates:{task_review_go:true}}'"]
     // test that cannot fail, a fix that only patches the reported instance. Two schemas, two
     // stages, two files, always in this order, and neither reviewer sees the other's result
     // (P5). `max_retries=0` (P8): `task_refute_check` owns the retry, so one C4 try is never
-    // two sessions.
+    // two sessions. 2026-11-29 (#97): the `io-deadline` hook (workflow.toml, R20) refuses every
+    // tool but `submit` after 30m, or 15m in a `stage-end` re-run, so a session that reasons
+    // past its budget still writes a result instead of timing out with nothing.
     task_refute [label="Refute the Task", class="task-refute", timeout="45m", max_retries=0, prompt="@prompts/task_refute.md.j2"]
 
     // C4: reads the refuter's result, or its absence. A result with this visit's receipt is
@@ -1090,6 +1120,7 @@ jq -nc --arg n \"$NEXT\" --argjson t \"$TRIES\" '{context_updates:{task_refute_n
     // C5, E8: standards then spec, in one session, on the Task alone. It reports everything it
     // can ground, because one rework takes every finding (E9), and it re-answers the disputes
     // that are about its own findings. `max_retries=0` for the same reason as the refuter.
+    // `io-deadline` cuts it to `submit` after 25m (12m in a re-run).
     task_review [label="Review the Task", class="task-review", timeout="40m", max_retries=0, prompt="@prompts/task_review.md.j2"]
 
     // C4 for the reviewer: the same program as `task_refute_check`, with the three names
@@ -1898,7 +1929,7 @@ echo 'local_review_prep: '$BYTES' diff bytes' >&2
 echo '{\"context_updates\":{\"local_review_go\":true}}'"]
 
     // copy: ralph.local_standards
-    local_standards [label="Local standards review", class="review-local", timeout="60m", max_retries=1, prompt="@prompts/standards.md.j2"]
+    local_standards [label="Local standards review", class="review-local", timeout="45m", max_retries=1, prompt="@prompts/standards.md.j2"]
 
     // copy: ralph.local_spec
     local_spec [label="Local spec review", class="review-local", timeout="40m", max_retries=1, prompt="@prompts/spec.md.j2"]

@@ -145,8 +145,8 @@ fn field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
-/// `.io/stage-end/<node>.<kind>`.
-fn state_path(node: &str, kind: &str) -> PathBuf {
+/// `.io/stage-end/<node>.<kind>`; the `deadline` hook reads `tries` to tell a re-run.
+pub fn state_path(node: &str, kind: &str) -> PathBuf {
     common::io_dir().join("stage-end").join(format!("{node}.{kind}"))
 }
 

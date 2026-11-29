@@ -88,6 +88,8 @@ this section and a "Done when" line disagree, this section wins.
 
 - About 60 tool calls for the whole review. At 60, stop checking and call `submit` with
   what you have. Check the documented rules before the smells.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - What you did not get to check is not a finding, and it is not a reason for
   `needs_human_review`. Name it in `summary`.
 - Step 5 is one pass: recheck each finding once, then keep it or drop it for good.

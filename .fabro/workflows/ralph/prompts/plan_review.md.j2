@@ -20,7 +20,8 @@ until you have read them all.
 
 - `issue.json`: the requirement. `.body`, `.title`, human discussion at `.comments`.
 - `plan.json`: the Task list as a coder sees it. Per Task: `id`, `title`, `body`,
-  `acceptance`, `files` (a hint, never a ceiling), `covers`, `context` (the edit plan).
+  `acceptance`, `files` (a hint, never a ceiling), `covers`, `context` (the edit plan), and
+  `tests`, the number of test functions the planner says the Task writes or ports.
 - `checks.json`: optional. Commands the plan names for criteria that `.fabro/ci.sh` does not prove.
 - `orientation.md`, `background.md`: optional notes from local models. They are leads; check
   each claim you use against the checkout.
@@ -100,6 +101,8 @@ line disagree, this section wins.
 - About 60 tool calls for the whole review. At 60, stop checking and call `submit` with what
   you have. Check the acceptance criteria first, then the paths and symbols the plan edits,
   then the other citations.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - What you did not get to check is not a finding.
 - Read each cited range once. What you have confirmed stays confirmed.
 - Settle each candidate finding when you meet it, and do not reopen it. You have shown it and

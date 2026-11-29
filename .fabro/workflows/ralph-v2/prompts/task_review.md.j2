@@ -70,6 +70,8 @@ section and the axes disagree, this section wins.
 
 - About 45 tool calls for both axes. At 45, stop checking and call `submit` with what you have.
   Acceptance statements first when time is short.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - What you did not get to check is not a finding. Name it in `summary`. An acceptance statement
   you did not get to is `met: true` with evidence `not checked`.
 - Settle each candidate when you meet it, and do not reopen it. You have shown it: keep it. You

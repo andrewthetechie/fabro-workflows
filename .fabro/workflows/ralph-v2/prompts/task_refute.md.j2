@@ -65,6 +65,8 @@ section and the method disagree, this section wins.
 
 - About 45 tool calls. At 45, stop checking and call `submit` with what you have. Goals first,
   then edge cases, then everything else.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your next
+  call, with what you have.
 - What you did not get to check is not a finding. Name it in `summary`.
 - Settle each candidate when you meet it, and do not reopen it. You have shown it: keep it. You
   could not show it with one check: drop it.
