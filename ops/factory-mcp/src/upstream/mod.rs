@@ -265,6 +265,77 @@ mod tests {
         assert!(!message.contains("127.0.0.1:1/api"), "no URL: {message}");
     }
 
+    /// The encoder is the client's (task 05: never `format!`), so the tricky
+    /// bytes of a real query — the comma and `+` of a cursor, the `/` of a
+    /// repo, the colons of a timestamp — reach the wire percent-encoded, and
+    /// the upstream's own decoding hands them back verbatim. The trait stubs
+    /// the tools are tested with see the pairs before encoding; this is the
+    /// one test that watches the request line.
+    #[test]
+    fn get_query_percent_encodes_the_values() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(conn.try_clone().expect("clone"));
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).expect("request line");
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("header");
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            let body = "[]";
+            conn.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\
+                     Content-Type: application/json\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .expect("write");
+            request_line
+        });
+        let upstream = Upstream::new();
+        let query = vec![
+            ("since", "2026-11-01".to_string()),
+            ("until", "2026-11-28T00:00:00+00:00".to_string()),
+            ("repo", "owner/repo-a".to_string()),
+            (
+                "cursor",
+                "2026-11-27T14:05:11.172570+00:00,01J9Z8Y7X6W5V4T3S2R1Q0P9N0".to_string(),
+            ),
+            ("limit", "21".to_string()),
+        ];
+        let (status, body) = upstream
+            .get_query(
+                "GET /api/history",
+                &format!("http://127.0.0.1:{port}/api/history"),
+                &query,
+                None,
+            )
+            .expect("the stub answers");
+        assert_eq!(status, 200);
+        assert_eq!(body, "[]");
+        let request_line = server.join().expect("the stub read one request");
+        assert!(
+            request_line.starts_with(
+                "GET /api/history?since=2026-11-01\
+                 &until=2026-11-28T00%3A00%3A00%2B00%3A00\
+                 &repo=owner%2Frepo-a\
+                 &cursor=2026-11-27T14%3A05%3A11.172570%2B00%3A00%2C01J9Z8Y7X6W5V4T3S2R1Q0P9N0\
+                 &limit=21 HTTP/1.1"
+            ),
+            "the client's encoder built the query: {request_line}"
+        );
+    }
+
     #[test]
     fn a_status_is_returned_for_the_tool_to_map() {
         let upstream = Upstream::new();

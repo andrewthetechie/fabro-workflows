@@ -286,6 +286,41 @@ mod tests {
         let runs = value["runs"].as_array().expect("runs");
         assert_eq!(value["coverage"], json!(COVERAGE));
         assert!(value.get("truncated").is_none(), "three rows fit whole");
+        // C10's row is exactly these 22 fields — no more (`pr_url` is dropped,
+        // `kind` is renamed), no fewer.
+        let mut keys: Vec<&str> = runs[0]
+            .as_object()
+            .expect("a row object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let mut expected = vec![
+            "run_id",
+            "repo",
+            "issue_number",
+            "pr_number",
+            "workflow",
+            "target_kind",
+            "coder_pool",
+            "dispatched_at",
+            "finished_at",
+            "outcome",
+            "reason",
+            "category",
+            "requeue_attempt",
+            "pr_lookup",
+            "merged",
+            "precheck_verdict",
+            "had_pack",
+            "had_orientation",
+            "local_tokens",
+            "hosted_tokens",
+            "local_cost_usd_micros",
+            "hosted_cost_usd_micros",
+        ];
+        expected.sort_unstable();
+        assert_eq!(keys, expected, "the C10 row fields");
         let first = &runs[0];
         assert_eq!(first["run_id"], json!("01J9Z8Y7X6W5V4T3S2R1Q0P9N0"));
         assert_eq!(first["workflow"], json!("backlog"));
