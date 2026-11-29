@@ -507,3 +507,5 @@ descriptions, and `list_runs` repeats it in its result:
 | 12 | `12-review-deploy.md` | Reviewer and operator: review, push, deploy, live checks, ADR accepted | 11 |
 
 Work them in numeric order. Each of 01–11 ends with `make check` green and one local commit.
+`relay-prompt.md` runs 01–11 as a subagent relay, with a fresh builder and then a fresh reviewer
+for each task.
