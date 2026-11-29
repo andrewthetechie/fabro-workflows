@@ -443,7 +443,8 @@ jq -nc --arg l \"$LOOP\" --argjson r \"${RUNG:-0}\" --arg p \"$PH\" --argjson rb
     // cases, each naming one; every goal's `check` a non-empty span in backticks or a path
     // that exists; every `path:N` or `path:N-M` in the dossier a file with that many lines (a
     // token that names no file and has neither a `/` nor an extension, such as `localhost:5432`
-    // or `127.0.0.1:3000`, is a port or a time, not a citation, and is passed over; a bare file
+    // or `127.0.0.1:3000`, is a port or a time, not a citation, and is passed over, and so is
+    // a token whose path ends in `/`, which is what `a.py:149/:236` leaves behind; a bare file
     // name such as `crud.py:40`, the form the box planner copies from a Task's own text, is
     // resolved against `git ls-files` and stands when exactly one tracked file has that name,
     // its citations rewritten to the full path in the stored plan so `excerpts` copies them,
@@ -508,6 +509,7 @@ if [ -z \"$WHY\" ]; then
 fi
 if [ -z \"$WHY\" ]; then
   CTX=$(jq -r '.context' $J 2>/dev/null)
+  HOW='give its whole path from the repository root, for an installed library too, or cite no line'
   for REF in $(printf '%s' \"$CTX\" | grep -oE '[A-Za-z0-9_./-]+:[0-9]+(-[0-9]+)?'); do
     CF=${REF%:*}
     L=${REF##*:}
@@ -518,7 +520,8 @@ if [ -z \"$WHY\" ]; then
     esac
     if [ ! -f \"$CF\" ]; then
       case \"$CF\" in
-        */*) WHY=\"context cites $CF, which is not a file in this checkout\"; break ;;
+        */) continue ;;
+        */*) WHY=\"context cites $CF, which is not a file in this checkout: $HOW\"; break ;;
         *.[A-Za-z]*)
           HITS=$(git ls-files 2>/dev/null | awk -F/ -v b=\"$CF\" '$NF == b' | head -n 4)
           NH=$(printf '%s' \"$HITS\" | grep -c .)
@@ -529,7 +532,7 @@ if [ -z \"$WHY\" ]; then
             WHY=\"context cites $CF, which is not a path from the repository root and could be any of: $(printf '%s' \"$HITS\" | tr '[:space:]' ' ')\"
             break
           else
-            WHY=\"context cites $CF, which is not a file in this checkout\"
+            WHY=\"context cites $CF, which is not a file in this checkout: $HOW\"
             break
           fi ;;
         *) continue ;;
@@ -1001,7 +1004,7 @@ jq -nc '{context_updates:{task_review_go:true}}'"]
     // stages, two files, always in this order, and neither reviewer sees the other's result
     // (P5). `max_retries=0` (P8): `task_refute_check` owns the retry, so one C4 try is never
     // two sessions.
-    task_refute [label="Refute the Task", class="task-refute", timeout="30m", max_retries=0, prompt="@prompts/task_refute.md.j2"]
+    task_refute [label="Refute the Task", class="task-refute", timeout="45m", max_retries=0, prompt="@prompts/task_refute.md.j2"]
 
     // C4: reads the refuter's result, or its absence. A result with this visit's receipt is
     // served; otherwise the stage runs again, up to three tries, with a box-health wait before

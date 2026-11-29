@@ -346,6 +346,20 @@ def test_task_plan_gate(ck, tmp_path):
     setup()
     put(plan(context="The app listens on localhost:5432, 127.0.0.1:3000 and runs at 10:30.\n"))
     ck("a port or a time is not a citation", "go", go()["task_plan_route"])
+    # A list of line numbers leaves tokens ending in `/` (`149/:236`, `/:275`): no file ends
+    # that way, so they are not citations, and the one before them is still checked.
+    setup()
+    put(plan(context="Promotion tests `:149/:236/:275/:353`, and test/a.txt:1/:2.\n"))
+    ck("a list of line numbers is not a citation", "go", go()["task_plan_route"])
+    reject(plan(context="- test/a.txt:9/:2\n"), "context cites test/a.txt:9, and test/a.txt has only 2 lines")
+    # An installed library's file is untracked: its whole path stands, its bare name does not,
+    # and the sentence tells the planner what to write instead.
+    write(repo / ".venv/lib/dep.py", "x\ny\n")
+    setup()
+    put(plan(context="- .venv/lib/dep.py:2\n"))
+    ck("an untracked file cited by its whole path stands", "go", go()["task_plan_route"])
+    reject(plan(context="- dep.py:2\n"),
+           "context cites dep.py, which is not a file in this checkout: give its whole path from the repository root")
     # A bare file name, the form the box planner copies from a Task's text: one tracked file
     # of that name resolves it, and the stored plan cites the full path so excerpts copies it.
     commit_all(repo, {"lib/only.txt": "x\ny\nz\n"}, "a file whose name is unique")
@@ -2256,7 +2270,7 @@ def test_the_review_nodes_carry_the_plan_s_attributes(ck):
     def from_class(line):
         return line[line.index("class="):].rstrip("]") if "class=" in line else line
 
-    for stage, cls, timeout in (("task_refute", "task-refute", "30m"),
+    for stage, cls, timeout in (("task_refute", "task-refute", "45m"),
                                 ("task_review", "task-review", "40m")):
         prompt = f'prompt="@prompts/{stage}.md.j2"'
         ck(f"{stage}: the plan's class, timeout, one try and prompt",
@@ -2383,8 +2397,8 @@ def test_the_checker_holds_the_task_review_loop(ck, tmp_path):
         return f
 
     ck("R19: a node retry on the refuter", "true", str("task_refute sets max_retries='1'" in run(
-        swap('task_refute [label="Refute the Task", class="task-refute", timeout="30m", max_retries=0',
-             'task_refute [label="Refute the Task", class="task-refute", timeout="30m", max_retries=1'),
+        swap('task_refute [label="Refute the Task", class="task-refute", timeout="45m", max_retries=0',
+             'task_refute [label="Refute the Task", class="task-refute", timeout="45m", max_retries=1'),
         "retry")).lower())
     ck("R19: a missing check node", "true", str("task_refute_check is missing" in run(
         lambda text: text.replace("    task_refute_check [label", "    task_refute_check_off [label"),

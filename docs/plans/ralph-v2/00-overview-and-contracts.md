@@ -245,7 +245,7 @@ ten task-loop nodes. The one warning is v1's, `issue_number` unbound in `claim`;
 | `task_plan` | `class="task-plan", timeout="30m", max_retries=0, prompt="@prompts/task_plan.md.j2"` | Writes the plan (C2) |
 | `task_plan_gate` | command, `timeout="1m"`, routing | C2 |
 | `task_review_prep` | command, `timeout="2m"`, routing | C3 |
-| `task_refute` | `class="task-refute", timeout="30m", max_retries=0, prompt="@prompts/task_refute.md.j2"` | C5 |
+| `task_refute` | `class="task-refute", timeout="45m", max_retries=0, prompt="@prompts/task_refute.md.j2"` | C5 |
 | `task_refute_check` | command, `timeout="15m"`, routing | C4 |
 | `task_refute_fb` | `class="review-fallback", timeout="25m", max_retries=0`, same prompt as `task_refute` | C4 |
 | `task_review` | `class="task-review", timeout="40m", max_retries=0, prompt="@prompts/task_review.md.j2"` | C5 |
@@ -255,7 +255,8 @@ ten task-loop nodes. The one warning is v1's, `issue_number` unbound in `claim`;
 
 `resolve_merge` is on the box in v2 (`class="merge-resolve"`, `timeout="60m"`, `max_retries=1`).
 `iterate_t1`..`t3` keep v1's timeouts (120m, 60m, 60m). Every other copied node keeps v1's attributes.
-All six agent timeouts above are reasoned, not measured: task 13 re-times them.
+All six agent timeouts above are reasoned, not measured: task 13 re-times them. `task_refute` was
+30m until 2026-11-28, when five of its nine box sessions in one run timed out (#94).
 
 "Routing" means `shape=parallelogram, output_schema="routing"`; the script prints its routing object
 last, publishes **every key on every path**, and exits 0 on every path.
