@@ -153,6 +153,29 @@ services:
       retries: 12
       start_period: 10s
 
+  factory-mcp:
+    image: fabro-factory-mcp:local
+    build:
+      context: ./factory-mcp
+    container_name: fabro-factory-mcp
+    restart: unless-stopped
+    ports:
+      - "${FACTORY_MCP_PORT:-32281}:${FACTORY_MCP_PORT:-32281}"
+    env_file:
+      - path: factory-mcp.env
+        required: true
+    environment:
+      FACTORY_MCP_PORT: "${FACTORY_MCP_PORT:-32281}"
+      FACTORY_MCP_READONLY: "${FACTORY_MCP_READONLY:-0}"
+      FACTORY_MCP_FABRO_URL: "${FACTORY_MCP_FABRO_URL:-http://10.10.0.32:32276/api/v1}"
+      FACTORY_MCP_SCHEDULER_URL: "${FACTORY_MCP_SCHEDULER_URL:-http://10.10.0.32:32280}"
+    healthcheck:
+      test: ["CMD", "factory-mcp", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
 volumes:
   fabro-storage:
   scheduler-data:

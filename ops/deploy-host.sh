@@ -23,6 +23,9 @@
 #              scheduler` (never touches fabro) and wait for /health. Skipped when the host tree already matches and
 #              the last build of this tree succeeded, because every rebuild re-dates
 #              the draft-14 shakedown window.
+#   mcp        rsync ops/factory-mcp, then `docker compose up -d --build --no-deps
+#              factory-mcp` (never touches fabro) and wait for /health. Skipped on
+#              the same rule as `scheduler`.
 #   images     rsync profile-images, fabro-io and the output schemas, then
 #              build-images.sh. Skipped on the same rule as `scheduler`: the build
 #              clones four repos and takes many minutes. A failed build leaves the
@@ -30,8 +33,9 @@
 #   provision  ops/provision-server-state.sh against the API with the server's own
 #              dev token. Create-if-absent: it never rewrites a row, and drift is
 #              reported (exit 2), which this treats as a warning.
-#   verify     every host copy diffed against this checkout, scheduler /health, and
-#              the live overlay checked for the openai Agent profile (ADR 0017).
+#   verify     every host copy diffed against this checkout, scheduler and
+#              factory-mcp /health, and the live overlay checked for the openai
+#              Agent profile (ADR 0017).
 #   compose-up `docker compose up -d` for the whole project. Explicit only, and it
 #              needs CONFIRM=1.
 #
@@ -56,6 +60,7 @@ ALLOW_DIRTY=${ALLOW_DIRTY:-0}
 SKIP_IMAGES=${SKIP_IMAGES:-0}
 CONFIRM=${CONFIRM:-0}
 SCHEDULER_URL=${SCHEDULER_URL:-http://$HOST_IP:32280}
+MCP_URL=${MCP_URL:-http://$HOST_IP:${FACTORY_MCP_PORT:-32281}}
 FABRO_API_URL=${FABRO_API_URL:-http://$HOST_IP:32276/api/v1}
 STAMPS='~/.fabro-deploy-stamps'
 
@@ -176,6 +181,31 @@ step_scheduler() {
   die "scheduler did not answer $SCHEDULER_URL/health within 60s; check: ssh $HOST 'docker logs --since 5m fabro-scheduler'"
 }
 
+step_mcp() {
+  say "mcp: rsync ops/factory-mcp, rebuild if changed"
+  remote 'test -f ~/fabro/factory-mcp.env' || die "~/fabro/factory-mcp.env is missing on the host; ops/README.md *The factory MCP server* shows how to create it"
+  local changed=0 want got
+  if sync_tree ops/factory-mcp/ '~/fabro/factory-mcp/' --exclude target; then changed=1; fi
+  want=$(tree_id ops/factory-mcp)
+  got=$(stamp_get mcp)
+  [ "$want" = "$got" ] || changed=1
+  [ "$COMPOSE_CHANGED" = 0 ] || changed=1
+  if [ "$changed" = 0 ] && [ "$FORCE" != 1 ]; then
+    echo "    unchanged since the last successful build; not rebuilt (FORCE=1 to rebuild)"
+    return
+  fi
+  remote 'cd ~/fabro && docker compose up -d --build --no-deps factory-mcp'
+  for _ in $(seq 1 30); do
+    if curl -fsS -m 5 -o /dev/null "$MCP_URL/health"; then
+      stamp_set mcp "$want"
+      echo "    healthy"
+      return
+    fi
+    sleep 2
+  done
+  die "factory-mcp did not answer $MCP_URL/health within 60s; check: ssh $HOST 'docker logs --since 5m fabro-factory-mcp'"
+}
+
 step_images() {
   say "images: rsync profile-images, fabro-io, schemas; rebuild if changed"
   local changed=0 want got
@@ -238,6 +268,21 @@ step_verify() {
   else
     echo "    FAIL  scheduler /health"; bad=1
   fi
+  if [ -n "$(rsync -ain --delete --exclude target ops/factory-mcp/ "$HOST:~/fabro/factory-mcp/")" ]; then
+    echo "    DIFF  ~/fabro/factory-mcp/ tree"; bad=1
+  else
+    echo "    ok    ~/fabro/factory-mcp/ tree"
+  fi
+  if [ "$(stamp_get mcp)" = "$(tree_id ops/factory-mcp)" ]; then
+    echo "    ok    running factory-mcp was built from this tree"
+  else
+    echo "    STALE running factory-mcp was not built from this tree (make deploy-mcp)"; bad=1
+  fi
+  if curl -fsS -m 5 -o /dev/null "$MCP_URL/health"; then
+    echo "    ok    factory-mcp /health"
+  else
+    echo "    FAIL  factory-mcp /health"; bad=1
+  fi
   # ADR 0017 (issue #2): every agent session must run pebble's openai Agent profile, and
   # the live overlay is the thing that decides it -- nothing else reads it, and a provider
   # on another codec loses the Agent guide in silence. The overlay holds provider
@@ -269,10 +314,10 @@ steps=()
 for a in "$@"; do
   case $a in
     all)
-      steps+=(notify scripts compose scheduler)
+      steps+=(notify scripts compose scheduler mcp)
       [ "$SKIP_IMAGES" = 1 ] || steps+=(images)
       steps+=(provision verify) ;;
-    notify|scripts|compose|scheduler|images|provision|verify|compose-up) steps+=("$a") ;;
+    notify|scripts|compose|scheduler|mcp|images|provision|verify|compose-up) steps+=("$a") ;;
     *) die "unknown step: $a" ;;
   esac
 done

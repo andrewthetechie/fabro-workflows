@@ -9,7 +9,10 @@
 # It rsyncs `.fabro/` up, runs the routing-schema checker in the container, and
 # runs `fabro validate` on all sixteen packages, comparing each node/edge count to
 # the AGENTS.md *Validating* baselines (the one place to update them). It also
-# checks the live settings overlay for the openai Agent profile (ADR 0017).
+# checks the live settings overlay for the openai Agent profile (ADR 0017), and
+# runs the factory-mcp smoke check (ops/factory-mcp/smoke.py, C12) against the
+# live server: /health, the 401 without a token, and the authenticated MCP
+# handshake, with the token read from ~/.fabro-deploy/factory-mcp.token.
 #
 # Environment:
 #   HOST=andrew@10.10.0.32   ssh target (default)
@@ -136,5 +139,13 @@ else
     exit 1
 fi
 ssh "$HOST" 'rm -f /tmp/check-agent-profiles.py' || true
+
+say "factory-mcp smoke: auth end to end against the live server (C12)"
+MCP_TOKEN_FILE="$HOME/.fabro-deploy/factory-mcp.token"
+if [ ! -f "$MCP_TOKEN_FILE" ]; then
+    echo "  FAIL: $MCP_TOKEN_FILE is missing (ops/README.md *The factory MCP server* creates it)"
+    exit 1
+fi
+python3.11 ops/factory-mcp/smoke.py "http://${HOST#*@}:32281" "$MCP_TOKEN_FILE"
 
 printf '\nPASS: make check-host — all host gates green\n'

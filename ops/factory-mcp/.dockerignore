@@ -1,0 +1,2 @@
+# The Mac's cargo build dir is never an image input (C12).
+target/

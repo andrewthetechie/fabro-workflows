@@ -13,7 +13,7 @@ CHECK_HOST := ./ops/check-host.sh
 
 .DEFAULT_GOAL := help
 .PHONY: help check check-fast check-host hooks deploy deploy-notify deploy-scripts \
-	deploy-compose deploy-scheduler deploy-images provision verify-host compose-up
+	deploy-compose deploy-scheduler deploy-mcp deploy-images provision verify-host compose-up
 
 help:
 	@echo "make check            offline gates that must pass before any push (gate tests, manifest, profiles, unittest, toml, payload, graph invariants, cargo, onboarding tool)"
@@ -25,6 +25,7 @@ help:
 	@echo "make deploy-scripts    operator scripts into ~/bin"
 	@echo "make deploy-compose    copy docker-compose.yaml (does not apply it to fabro)"
 	@echo "make deploy-scheduler  rsync + rebuild the scheduler if its tree changed"
+	@echo "make deploy-mcp        rsync + rebuild the factory MCP server if its tree changed"
 	@echo "make deploy-images     rsync + rebuild the profile images if their inputs changed"
 	@echo "make provision         create any missing automation or server variable"
 	@echo "make verify-host       diff every host copy against this checkout"
@@ -56,6 +57,9 @@ deploy-compose:
 
 deploy-scheduler:
 	$(DEPLOY) scheduler
+
+deploy-mcp:
+	$(DEPLOY) mcp
 
 deploy-images:
 	$(DEPLOY) images
