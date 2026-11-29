@@ -9,11 +9,25 @@
 
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::result::ToolError;
 
+pub mod fabro;
 pub mod scheduler;
+
+/// Deserialize a required-but-nullable field. The `deserialize_with` (with no
+/// `default`) is what makes a *missing* key the serde "missing field" error
+/// while a `null` value still parses to `None` — serde would otherwise default
+/// a missing `Option` silently, and C9's shape rule would die.
+pub(crate) fn nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer)
+}
 
 /// C9: each upstream call times out after 10 s. (A tool that pages also has a
 /// 60 s total deadline, which that tool enforces.)
@@ -48,6 +62,12 @@ pub enum UpstreamErrorKind {
 impl UpstreamError {
     fn new(route: &str, kind: UpstreamErrorKind) -> Self {
         Self { route: route.to_string(), kind }
+    }
+
+    /// The C9 shape error for one field, for a tool that checks a loose
+    /// `Value` itself rather than through a serde struct.
+    pub fn missing_field(route: &str, field: &str) -> Self {
+        Self::new(route, UpstreamErrorKind::MissingField(field.to_string()))
     }
 
     fn transport(route: &str, error: &ureq::Error) -> Self {

@@ -1,0 +1,127 @@
+{
+ "ask_fabro": {
+  "available": true,
+  "default_model": "gpt-5.6-sol",
+  "unavailable_reason": null
+ },
+ "automation": null,
+ "children_count": 0,
+ "created_by": {
+  "auth_method": "dev_token",
+  "identity": {
+   "issuer": "fabro:dev",
+   "subject": "dev"
+  },
+  "kind": "user",
+  "login": "dev"
+ },
+ "current_question": null,
+ "diff": {
+  "additions": 396,
+  "deletions": 1269,
+  "files_changed": 9
+ },
+ "goal": "Ralph: plan the agent-labelled issue, implement it one task per fresh coder session until a refuter cannot break it, review it, and merge the PR",
+ "id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+ "labels": {
+  "box": "coders-c",
+  "issue": "2407",
+  "lane": "coder",
+  "source": "scheduler",
+  "workflow": "ralph",
+  "workflow_sha": "43be3602bdd7139a7d867bc6a0e53208cb620da4"
+ },
+ "lifecycle": {
+  "approval": null,
+  "archived": false,
+  "archived_at": null,
+  "error": null,
+  "pending_control": null,
+  "queue_position": null,
+  "status": {
+   "kind": "succeeded",
+   "reason": "completed"
+  }
+ },
+ "links": {
+  "web": "http://10.10.0.32:32276/runs/01M8H5S0Q5BWVJAX23Q24J4QTD"
+ },
+ "models": [
+  {
+   "name": "coders-c",
+   "provider": "box-b"
+  },
+  {
+   "name": "gpt-6-luna",
+   "provider": "openai"
+  },
+  {
+   "name": "glm-5.3",
+   "provider": "zai"
+  }
+ ],
+ "origin": {
+  "kind": "api"
+ },
+ "pull_request": null,
+ "repository": {
+  "name": "owner/repo-b",
+  "origin_url": "https://github.com/owner/repo-b",
+  "provider": "github"
+ },
+ "retried_from": null,
+ "sandbox": {
+  "instance": {
+   "image": "fabro-ts:local",
+   "provider": "docker",
+   "runtime": {
+    "clone_branch": "main",
+    "clone_origin_url": "https://github.com/owner/repo-b",
+    "id": "aaaaf80638144506bbe60a9215fc600e91d45aed03db4afd26b9abed0438efba",
+    "primary_repo_link": "/workspace/repo-b",
+    "primary_repo_path": "/repos/owner/repo-b",
+    "repo_cloned": true,
+    "repos_root": "/repos",
+    "working_directory": "/workspace/repo-b",
+    "workspace_root": "/workspace"
+   }
+  },
+  "kind": "ready",
+  "plan": {
+   "image": "fabro-ts:local",
+   "provider": "docker"
+  }
+ },
+ "size": "XS",
+ "source_directory": "/workspace",
+ "superseded_by": null,
+ "timestamps": {
+  "completed_at": "2026-11-28T16:46:07.575330301Z",
+  "created_at": "2026-11-28T13:33:37.893Z",
+  "last_event_at": "2026-11-28T16:46:09.321573889Z",
+  "started_at": "2026-11-28T13:33:41.865607577Z"
+ },
+ "timing": {
+  "active_time_ms": 11496228,
+  "inference_time_ms": 5723943,
+  "tool_time_ms": 5772285,
+  "wall_time_ms": 11545089
+ },
+ "title": "Ralph: plan the agent-labelled issue, implement it one task per fresh coder session until a refut...",
+ "usage": {
+  "tokens": {
+   "cache_read": 31000488,
+   "cache_write": 76546,
+   "input": 823767,
+   "output": 109379,
+   "reasoning": 203877
+  }
+ },
+ "workflow": {
+  "edge_count": 155,
+  "graph_name": "Ralph",
+  "name": null,
+  "node_count": 59,
+  "slug": "ralph"
+ }
+}

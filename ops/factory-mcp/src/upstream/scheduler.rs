@@ -12,22 +12,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Upstream, UpstreamError, encode_segment, shape_error};
+use super::{Upstream, UpstreamError, encode_segment, nullable, shape_error};
 
 pub const ROUTE_HISTORY: &str = "GET /api/history";
 pub const ROUTE_HISTORY_RUN: &str = "GET /api/history/{run_id}";
-
-/// Deserialize a required-but-nullable field. The `deserialize_with` (with no
-/// `default`) is what makes a *missing* key the serde "missing field" error
-/// while a `null` value still parses to `None` — serde would otherwise default
-/// a missing `Option` silently.
-fn nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::deserialize(deserializer)
-}
 
 /// One `/api/history` row (C1, F1). Serialized back in this field order, which
 /// is C10's `list_runs` row order; `kind` is renamed to `outcome` (O9) and
@@ -112,6 +100,11 @@ pub struct Summary {
     pub first_round: Option<Value>,
     #[serde(deserialize_with = "nullable")]
     pub task_plans: Option<Value>,
+    /// The last `PATH_TAIL` edges of the run as `"from>to"` strings (F4) —
+    /// `get_run_routing`'s fallback when fabro no longer has the run (C10).
+    /// Not rendered by `get_run`.
+    #[serde(deserialize_with = "nullable")]
+    pub path: Option<Vec<String>>,
 }
 
 /// The C2 body: one run's history row, its summary (`null` until the

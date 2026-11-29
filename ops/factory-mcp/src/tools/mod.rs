@@ -1,8 +1,9 @@
 //! The twelve tools of C10, one file each. `get_factory_map` (task 04),
-//! `list_runs` and the `run_history` half of `get_run` (task 05) are built;
-//! the rest validate their inputs (C6) before anything else and then answer
-//! the not-built placeholder, `upstream_unavailable` (C9), until their
-//! numbered task of `docs/plans/factory-mcp` fills the body into this frame.
+//! `list_runs`, `get_run` (tasks 05 and 06) and `get_run_routing` (task 06)
+//! are built; the rest validate their inputs (C6) before anything else and
+//! then answer the not-built placeholder, `upstream_unavailable` (C9), until
+//! their numbered task of `docs/plans/factory-mcp` fills the body into this
+//! frame.
 
 pub mod cancel_run;
 pub mod get_factory_map;

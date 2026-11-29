@@ -1,0 +1,63 @@
+{
+ "data": [
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2225c-926c-70a2-ba33-30b696dd6992",
+   "properties": {
+    "from_node": "start",
+    "is_jump": false,
+    "reason": "unconditional",
+    "stage_status": "succeeded",
+    "to_node": "claim"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 16,
+   "ts": "2026-11-28T13:33:41.868759078Z"
+  },
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2225c-a11f-7be1-bc66-644f4ab3cda9",
+   "properties": {
+    "condition": "outcome=succeeded",
+    "from_node": "claim",
+    "is_jump": false,
+    "reason": "condition",
+    "stage_status": "succeeded",
+    "to_node": "prep"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 22,
+   "ts": "2026-11-28T13:33:45.631224486Z"
+  },
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2225e-213c-7c41-bde3-530f33e679ab",
+   "properties": {
+    "condition": "outcome=succeeded",
+    "from_node": "prep",
+    "is_jump": false,
+    "reason": "condition",
+    "stage_status": "succeeded",
+    "to_node": "plan"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 29,
+   "ts": "2026-11-28T13:35:23.964616694Z"
+  }
+ ],
+ "meta": {
+  "has_more": true
+ }
+}

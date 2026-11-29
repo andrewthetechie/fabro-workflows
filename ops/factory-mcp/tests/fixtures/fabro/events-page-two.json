@@ -1,0 +1,64 @@
+{
+ "data": [
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2226a-b9f1-7ea0-8f8b-b56b9778a73b",
+   "properties": {
+    "condition": "outcome=succeeded",
+    "from_node": "plan",
+    "is_jump": false,
+    "reason": "condition",
+    "stage_status": "succeeded",
+    "to_node": "plan_gate"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 236,
+   "ts": "2026-11-28T13:49:09.489747972Z"
+  },
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2226a-bb87-7ca0-9c0b-4d42feef41e7",
+   "properties": {
+    "condition": "context.plan_status=ready",
+    "from_node": "plan_gate",
+    "is_jump": false,
+    "reason": "condition",
+    "stage_status": "succeeded",
+    "to_node": "plan_review_prep"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 243,
+   "ts": "2026-11-28T13:49:09.895076590Z"
+  },
+  {
+   "actor": {
+    "kind": "worker",
+    "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD"
+   },
+   "event": "edge.selected",
+   "id": "01a2226a-bcc8-7b93-a036-fba30ec88550",
+   "properties": {
+    "condition": "outcome=succeeded && context.plan_review_go=true",
+    "from_node": "plan_review_prep",
+    "is_jump": false,
+    "reason": "condition",
+    "stage_status": "succeeded",
+    "to_node": "plan_review"
+   },
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "seq": 250,
+   "ts": "2026-11-28T13:49:10.216670972Z"
+  }
+ ],
+ "meta": {
+  "has_more": true
+ }
+}

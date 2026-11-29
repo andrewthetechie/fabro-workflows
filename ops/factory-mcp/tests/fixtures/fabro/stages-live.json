@@ -1,0 +1,79 @@
+{
+ "data": [
+  {
+   "graph_visit": 1,
+   "handler": "command",
+   "id": "local_review_prep@1",
+   "name": "local_review_prep",
+   "node_id": "local_review_prep",
+   "started_at": "2026-11-29T06:03:38.492767577Z",
+   "status": "succeeded",
+   "usage": {
+    "tokens": {
+     "cache_read": 0,
+     "cache_write": 0,
+     "input": 0,
+     "output": 0,
+     "reasoning": 0
+    }
+   },
+   "visit": 1,
+   "wall_time_ms": 370
+  },
+  {
+   "graph_visit": 1,
+   "handler": "agent",
+   "id": "local_standards@1",
+   "name": "local_standards",
+   "node_id": "local_standards",
+   "provider_used": {
+    "mode": "agent",
+    "model": "coders-c",
+    "provider": "box-b",
+    "reasoning_effort": "medium"
+   },
+   "started_at": "2026-11-29T07:03:43.665516965Z",
+   "status": "failed",
+   "usage": {
+    "tokens": {
+     "cache_read": 5031436,
+     "cache_write": 0,
+     "input": 97757,
+     "output": 4875,
+     "reasoning": 156147
+    }
+   },
+   "visit": 1,
+   "wall_time_ms": 3600146
+  },
+  {
+   "graph_visit": 1,
+   "handler": "agent",
+   "id": "local_spec@1",
+   "name": "local_spec",
+   "node_id": "local_spec",
+   "provider_used": {
+    "mode": "agent",
+    "model": "coders-c",
+    "provider": "box-b",
+    "reasoning_effort": "medium"
+   },
+   "started_at": "2026-11-29T08:03:44.164388282Z",
+   "status": "running",
+   "usage": {
+    "tokens": {
+     "cache_read": 31997,
+     "cache_write": 0,
+     "input": 26695,
+     "output": 144,
+     "reasoning": 166
+    }
+   },
+   "visit": 1,
+   "wall_time_ms": 71814
+  }
+ ],
+ "meta": {
+  "has_more": false
+ }
+}
