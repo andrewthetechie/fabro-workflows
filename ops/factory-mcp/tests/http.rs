@@ -47,13 +47,19 @@ fn test_config() -> Config {
 
 /// Serve the real router on an ephemeral port in a background thread.
 fn spawn_server() -> String {
+    spawn_server_with(test_config())
+}
+
+/// [`spawn_server`] with a caller-chosen config (the read-only test flips
+/// `FACTORY_MCP_READONLY`'s parsed value).
+fn spawn_server_with(config: Config) -> String {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
         runtime.block_on(async move {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
             tx.send(listener.local_addr().expect("local addr")).expect("send addr");
-            axum::serve(listener, factory_mcp::build_router(test_config())).await.expect("serve");
+            axum::serve(listener, factory_mcp::build_router(config)).await.expect("serve");
         });
     });
     format!("http://{}", rx.recv().expect("addr"))
@@ -396,6 +402,34 @@ fn the_built_tools_are_wired_to_their_upstreams() {
         assert!(!text.contains("not built yet"), "{tool} is built: {text}");
         assert!(text.contains(route), "{tool} names the route {route}: {text}");
     }
+}
+
+/// Task 09 (C10 step 1 of each write, C7): with the read-only switch on,
+/// both writes answer `read_only` before any upstream request — the
+/// scheduler URL is dead, so an answer that reached the upstream would be
+/// `upstream_unavailable`, which is exactly what a broken plumbing of
+/// `Config::read_only` would produce. The switch gates the writes only: a
+/// read still tries its upstream.
+#[test]
+fn the_read_only_switch_stops_the_writes_before_any_upstream() {
+    let base = spawn_server_with(Config { read_only: true, ..test_config() });
+    let mut mcp = Mcp::new(&base, Some(TOKEN));
+    mcp.initialize();
+    for (tool, arguments) in [
+        ("cancel_run", json!({"run_id": RUN_ID})),
+        ("set_pool_drain", json!({"pool": "coders-a", "drained": true})),
+    ] {
+        let result = mcp.call(tool, arguments.clone());
+        let text = result["content"][0]["text"].as_str().expect("text");
+        assert_eq!(error_code(&result), "read_only", "{tool} {arguments}: {text}");
+        assert!(text.contains("FACTORY_MCP_READONLY"), "{tool}: {text}");
+    }
+    let result = mcp.call("get_queue", json!({}));
+    assert_eq!(
+        error_code(&result),
+        "upstream_unavailable",
+        "the switch gates the writes only"
+    );
 }
 
 /// Step 6: the healthcheck probe against a server bound to an ephemeral port.

@@ -248,6 +248,10 @@ mod tests {
         let value: Value = serde_json::from_str(&out).expect("valid JSON");
         assert_eq!(value["pool"], json!("coders-a"));
         assert_eq!(value["drained"], json!(true));
+        let mut keys: Vec<&str> =
+            value.as_object().expect("object").keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["drained", "pool"], "exactly C10 step 3's fields");
 
         let out = run(&stub, false, &args("coders-b", false)).expect("undrain");
         let value: Value = serde_json::from_str(&out).expect("valid JSON");

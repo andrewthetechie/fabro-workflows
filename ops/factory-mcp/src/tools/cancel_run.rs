@@ -290,6 +290,10 @@ mod tests {
         assert_eq!(value["cancelled_run_id"], json!(LEASED_RUN));
         assert_eq!(value["pool"], json!("coders-a"));
         assert_eq!(value["expect"], json!(EXPECT));
+        let mut keys: Vec<&str> =
+            value.as_object().expect("object").keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["cancelled_run_id", "expect", "pool"], "exactly C10 step 6's fields");
         assert_eq!(stub.cancel_calls.borrow().as_slice(), ["coders-a".to_string()]);
     }
 
