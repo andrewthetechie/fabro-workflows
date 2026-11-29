@@ -78,8 +78,8 @@ pub fn tool() -> Tool {
     let schema: Map<String, Value> = serde_json::from_value(json!({
         "type": "object",
         "properties": {
-            "from": {"type": "string", "description": "First day: YYYY-MM-DD or RFC 3339."},
-            "to": {"type": "string", "description": "Last day: YYYY-MM-DD or RFC 3339."},
+            "from": {"type": "string", "description": "First day, YYYY-MM-DD."},
+            "to": {"type": "string", "description": "Last day, YYYY-MM-DD."},
             "repo": {"type": "string", "description": "One repository, owner/name. Not with by_workflow."},
             "by_workflow": {"type": "boolean", "description": "Split by workflow instead (takes no repo)."}
         },
@@ -114,8 +114,8 @@ struct ScorecardArgs {
 }
 
 fn parse_args(args: &Map<String, Value>) -> Result<ScorecardArgs, ToolError> {
-    let from = inputs::date_arg(args, "from")?;
-    let to = inputs::date_arg(args, "to")?;
+    let from = inputs::day_arg(args, "from")?;
+    let to = inputs::day_arg(args, "to")?;
     let repo = inputs::repo_arg(args, "repo")?;
     let by_workflow = inputs::bool_arg(args, "by_workflow")?.unwrap_or(false);
     if by_workflow && repo.is_some() {
@@ -391,7 +391,12 @@ mod tests {
 
     #[test]
     fn a_bad_date_is_bad_argument_and_reaches_no_upstream() {
-        for args in [json!({"from": "last Tuesday"}), json!({"to": "2026-13-01"})] {
+        for args in [
+            json!({"from": "last Tuesday"}),
+            json!({"to": "2026-13-01"}),
+            // The route ignores a timestamp and widens to its default window.
+            json!({"from": "2026-11-01T00:00:00Z"}),
+        ] {
             let error = parse_args(&args.as_object().expect("object").clone())
                 .expect_err("a bad date");
             assert_eq!(error.code.as_str(), "bad_argument");

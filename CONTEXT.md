@@ -51,8 +51,9 @@ _Avoid_: manually, by hand (the adverb, not the noun)
 A server-side row binding a workflow package to a target repo and environment, with
 triggers (`api:manual`, `schedule:every-15m`, `schedule:hourly`, `schedule:twice-weekly`,
 `schedule:daily`, `schedule:sweep`). Seven per repo, twenty-eight total. The `arch-review`
-schedules are the only enabled ones (ADR 0012); the `scout` schedules are created disabled
-(ADR 0027 D16).
+(ADR 0012) and `dependabot` (ADR 0022 D10) schedules are enabled; the `scout` and
+`merge-queue` schedules are created disabled (ADR 0027 D16) and turned on one repository at a
+time; the `backlog` and `issue-triage` schedules stay disabled.
 _Avoid_: schedule, cron, job
 
 **Bridge** *(retired)*:
@@ -94,7 +95,7 @@ stage. See ADR 0006.
 _Avoid_: lock, pin, reservation
 
 **Coder loop**:
-A `backlog`, `ralph` or `ralph-v2` run, or a `pr-review` run the **Scheduler** leases, that holds a
+A `backlog`, `ralph` or `ralph-v2` run that holds a
 **Coder lease** and therefore has absolute precedence on its box. It keeps that precedence
 one **Stage** at a time: the box changes hands only between stages, because each stage
 starts a fresh session and a handover therefore costs nothing in the KV cache (ADR 0031 D1).
@@ -130,8 +131,8 @@ box ran it, which issue, how it ended, and whether its PR had merged at that ins
 Written inside the transaction that deletes the lease, so it survives the crash that
 would otherwise lose both. A point-in-time record — it says what the ending *was*, not
 what became of the PR later. It covers every leased run and nothing else: the `backlog`,
-`ralph` and `ralph-v2` issue runs, the `pr-review` runs the **Scheduler** leases, and the
-`issue-sharpen` leases. An automation-fired run, a **Background run** and a **Manual fire**
+`ralph` and `ralph-v2` issue runs and the `issue-sharpen` leases (the PR doctor's leased
+`pr-review` runs went with it, e193cbf; none ever reached the table). An automation-fired run, a **Background run** and a **Manual fire**
 hold no lease and appear nowhere in it. Read at `GET /history`. See ADR 0008.
 _Avoid_: audit log, run log (fabro has its own), archive
 

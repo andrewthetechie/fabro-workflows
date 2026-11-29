@@ -418,7 +418,7 @@
   {
    "name": "Automation",
    "retired": false,
-   "text": "A server-side row binding a workflow package to a target repo and environment, with\ntriggers (`api:manual`, `schedule:every-15m`, `schedule:hourly`, `schedule:twice-weekly`,\n`schedule:daily`, `schedule:sweep`). Seven per repo, twenty-eight total. The `arch-review`\nschedules are the only enabled ones (ADR 0012); the `scout` schedules are created disabled\n(ADR 0027 D16).\n_Avoid_: schedule, cron, job"
+   "text": "A server-side row binding a workflow package to a target repo and environment, with\ntriggers (`api:manual`, `schedule:every-15m`, `schedule:hourly`, `schedule:twice-weekly`,\n`schedule:daily`, `schedule:sweep`). Seven per repo, twenty-eight total. The `arch-review`\n(ADR 0012) and `dependabot` (ADR 0022 D10) schedules are enabled; the `scout` and\n`merge-queue` schedules are created disabled (ADR 0027 D16) and turned on one repository at a\ntime; the `backlog` and `issue-triage` schedules stay disabled.\n_Avoid_: schedule, cron, job"
   },
   {
    "name": "Background run",
@@ -473,7 +473,7 @@
   {
    "name": "Coder loop",
    "retired": false,
-   "text": "A `backlog`, `ralph` or `ralph-v2` run, or a `pr-review` run the **Scheduler** leases, that holds a\n**Coder lease** and therefore has absolute precedence on its box. It keeps that precedence\none **Stage** at a time: the box changes hands only between stages, because each stage\nstarts a fresh session and a handover therefore costs nothing in the KV cache (ADR 0031 D1).\n_Avoid_: coder run (when the precedence is what is meant), worker"
+   "text": "A `backlog`, `ralph` or `ralph-v2` run that holds a\n**Coder lease** and therefore has absolute precedence on its box. It keeps that precedence\none **Stage** at a time: the box changes hands only between stages, because each stage\nstarts a fresh session and a handover therefore costs nothing in the KV cache (ADR 0031 D1).\n_Avoid_: coder run (when the precedence is what is meant), worker"
   },
   {
    "name": "Coder pool",
@@ -688,7 +688,7 @@
   {
    "name": "Run history",
    "retired": false,
-   "text": "One row per released **Coder lease**, in the scheduler's own `run_history` table: which\nbox ran it, which issue, how it ended, and whether its PR had merged at that instant.\nWritten inside the transaction that deletes the lease, so it survives the crash that\nwould otherwise lose both. A point-in-time record — it says what the ending *was*, not\nwhat became of the PR later. It covers every leased run and nothing else: the `backlog`,\n`ralph` and `ralph-v2` issue runs, the `pr-review` runs the **Scheduler** leases, and the\n`issue-sharpen` leases. An automation-fired run, a **Background run** and a **Manual fire**\nhold no lease and appear nowhere in it. Read at `GET /history`. See ADR 0008.\n_Avoid_: audit log, run log (fabro has its own), archive"
+   "text": "One row per released **Coder lease**, in the scheduler's own `run_history` table: which\nbox ran it, which issue, how it ended, and whether its PR had merged at that instant.\nWritten inside the transaction that deletes the lease, so it survives the crash that\nwould otherwise lose both. A point-in-time record — it says what the ending *was*, not\nwhat became of the PR later. It covers every leased run and nothing else: the `backlog`,\n`ralph` and `ralph-v2` issue runs and the `issue-sharpen` leases (the PR doctor's leased\n`pr-review` runs went with it, e193cbf; none ever reached the table). An automation-fired run, a **Background run** and a **Manual fire**\nhold no lease and appear nowhere in it. Read at `GET /history`. See ADR 0008.\n_Avoid_: audit log, run log (fabro has its own), archive"
   },
   {
    "name": "Run outcome",

@@ -98,15 +98,9 @@ fn run<S: SchedulerApi, F: FabroApi>(
     }
     let total = edges.len();
     let shown = edges.split_off(total.saturating_sub(limit));
-    Ok(Capped::list(
-        "edges",
-        &shown,
-        &[("total_edges", json!(total))],
-        Some(total),
-        false,
-        None,
-        SEE,
-    ))
+    // A byte cut keeps the newest edges: the end of the route is where a
+    // wrong-route bug shows, so the oldest are the ones to lose.
+    Ok(Capped::list_tail("edges", &shown, &[("total_edges", json!(total))], Some(total), SEE))
 }
 
 /// One `edge.selected` event as an [`Edge`]. `from_node`, `to_node` and
@@ -159,7 +153,10 @@ fn run_summary_fallback<S: SchedulerApi>(
         200 => {
             let detail =
                 scheduler::parse_run_detail(&body).map_err(|error| error.tool_error())?;
-            let path = detail.summary.and_then(|summary| summary.path);
+            let path = match detail.summary.and_then(|summary| summary.path) {
+                None => None,
+                Some(value) => Some(path_edges(value)?),
+            };
             let Some(path) = path.filter(|path| !path.is_empty()) else {
                 return Err(ToolError::not_found(format!(
                     "fabro has no run {run_id} and its Run summary has no path yet; {COVERAGE}"
@@ -183,6 +180,15 @@ fn run_summary_fallback<S: SchedulerApi>(
             &body,
         )),
     }
+}
+
+/// The summary's `path` as its `"from>to"` strings. Anything else (C2's
+/// `{"unparsed": …}` for a column that failed to parse) is a C9 shape error
+/// naming the field.
+fn path_edges(value: Value) -> Result<Vec<String>, ToolError> {
+    serde_json::from_value::<Vec<String>>(value).map_err(|_| {
+        UpstreamError::missing_field(scheduler::ROUTE_HISTORY_RUN, "summary.path").tool_error()
+    })
 }
 
 #[cfg(test)]
@@ -428,6 +434,18 @@ mod tests {
             .expect_err("no path");
         assert_eq!(error.code, Code::NotFound);
         assert!(error.message.contains("no path"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_unparsed_path_is_upstream_unavailable_naming_it() {
+        let mut detail: Value = serde_json::from_str(SUMMARIZED).expect("fixture");
+        detail["summary"]["path"] = json!({"unparsed": "claim>prep,"});
+        let scheduler =
+            SchedulerStub { status: 200, body: serde_json::to_string(&detail).expect("body") };
+        let error = call(&scheduler, &FabroStub::gone(), json!({"run_id": RUN_ID}))
+            .expect_err("an unparsed path");
+        assert_eq!(error.code, Code::UpstreamUnavailable);
+        assert!(error.message.contains("summary.path"), "{}", error.message);
     }
 
     /// A stub serving one doctored page one and nothing else.

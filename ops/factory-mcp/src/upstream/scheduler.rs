@@ -117,9 +117,12 @@ pub struct Summary {
     pub task_plans: Option<Value>,
     /// The last `PATH_TAIL` edges of the run as `"from>to"` strings (F4) —
     /// `get_run_routing`'s fallback when fabro no longer has the run (C10).
-    /// Not rendered by `get_run`.
+    /// Not rendered by `get_run`, so it is parsed loose: C2 publishes a JSON
+    /// column that fails to parse as `{"unparsed": …}`, and a typed `Vec`
+    /// here would fail every `get_run` of that run over a field it never
+    /// shows. The fallback checks the shape where it reads it.
     #[serde(deserialize_with = "nullable")]
-    pub path: Option<Vec<String>>,
+    pub path: Option<Value>,
 }
 
 /// The C2 body: one run's history row, its summary (`null` until the

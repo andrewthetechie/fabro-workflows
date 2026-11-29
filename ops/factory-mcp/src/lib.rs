@@ -71,9 +71,12 @@ impl ServerHandler for FactoryHandler {
             Err(error) => (error.text(), error.code.as_str(), true),
         };
         // C5: one line per call — tool, outcome code, result bytes, ms. Never
-        // headers, bodies or upstream URLs with their query.
+        // headers, bodies or upstream URLs with their query. The name is the
+        // client's raw string, so only one of the twelve is logged as sent: an
+        // unknown one could carry a newline and forge a second log line.
+        let logged = if tools::get(&name).is_some() { name.as_str() } else { "<unknown>" };
         eprintln!(
-            "factory-mcp: tool={name} outcome={code} bytes={} ms={}",
+            "factory-mcp: tool={logged} outcome={code} bytes={} ms={}",
             text.len(),
             started.elapsed().as_millis()
         );

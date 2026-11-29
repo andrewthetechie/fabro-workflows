@@ -507,8 +507,10 @@ below, which makes the state deliberate rather than a leftover. The four schedul
 fleet never fires four runs
 in the same minute. The `pr-review` automations carry no schedule at
 all by design: they are fired against a named PR, so there is nothing to poll.
-The four `arch-review` schedules are the only enabled schedules in this deployment
-(ADR 0012). Each repository runs twice a week on two fixed weekdays, 3 or 4 days
+The `arch-review` schedules (ADR 0012) were the first enabled schedules in this
+deployment; the `dependabot` dailies (ADR 0022 D10) and, one repository at a time, the
+`scout` and `merge-queue` schedules have joined them since (checked against the live
+automations on 2026-11-29). Each repository runs twice a week on two fixed weekdays, 3 or 4 days
 apart, and no two repositories fire in the same hour of the same day: jelly-swipe
 `0 4 * * 1,4`, lawncare-saas `0 4 * * 2,5`, womens-fantasy-sports `0 4 * * 3,6`,
 writers-app `0 5 * * 0,3`. `arch-review` uses only hosted models, so the coder

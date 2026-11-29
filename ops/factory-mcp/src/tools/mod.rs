@@ -27,9 +27,8 @@ use crate::result::ToolError;
 /// The C10 coverage sentence. `list_runs` and `get_run` carry it in their tool
 /// descriptions, and `list_runs` repeats it in its result (task 05).
 pub const COVERAGE: &str = "Run history holds released Coder leases only: the \
-backlog, ralph and ralph-v2 issue runs, the pr-review runs the scheduler \
-leases, and issue-sharpen leases. Automation-fired, background and hand-fired \
-runs have no row.";
+backlog, ralph and ralph-v2 issue runs and issue-sharpen leases. \
+Automation-fired, background and hand-fired runs have no row.";
 
 /// The twelve tools, in C10's order.
 pub fn all() -> Vec<Tool> {
@@ -61,6 +60,7 @@ pub async fn call(
     name: &str,
     args: &Map<String, Value>,
 ) -> Result<String, ToolError> {
+    check_argument_names(name, args)?;
     match name {
         get_factory_map::NAME => get_factory_map::call(config, args).await,
         list_runs::NAME => list_runs::call(config, args).await,
@@ -78,6 +78,30 @@ pub async fn call(
     }
 }
 
+/// C6: an argument the tool's schema does not name is `bad_argument`. Every
+/// schema says `additionalProperties: false`, but nothing else enforces it, and
+/// an ignored filter widens the answer in silence: `list_runs(kind="failed")`,
+/// #83's name before M3, would list every outcome.
+fn check_argument_names(name: &str, args: &Map<String, Value>) -> Result<(), ToolError> {
+    let Some(tool) = get(name) else {
+        return Ok(());
+    };
+    let known = tool.input_schema.get("properties").and_then(Value::as_object);
+    for key in args.keys() {
+        if !known.is_some_and(|properties| properties.contains_key(key)) {
+            let mut names: Vec<&str> =
+                known.map(|properties| properties.keys().map(String::as_str).collect()).unwrap_or_default();
+            names.sort_unstable();
+            let takes =
+                if names.is_empty() { "no arguments".to_string() } else { names.join(", ") };
+            return Err(ToolError::bad_argument(format!(
+                "{name} has no argument {key:?}; it takes {takes}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The C9 `read_only` answer of the two write tools when `FACTORY_MCP_READONLY=1`
 /// (C7; C10 step 1 of each write): it names the fix, and each write returns it
 /// before any upstream request.
@@ -86,4 +110,42 @@ pub(crate) fn read_only(tool: &str) -> ToolError {
         "the server is read-only (FACTORY_MCP_READONLY=1); set FACTORY_MCP_READONLY=0 \
          and recreate the container to allow {tool}"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::result::Code;
+    use serde_json::json;
+
+    fn args(value: Value) -> Map<String, Value> {
+        value.as_object().expect("an object").clone()
+    }
+
+    #[test]
+    fn an_unknown_argument_is_bad_argument_naming_what_the_tool_takes() {
+        let error = check_argument_names(list_runs::NAME, &args(json!({"since": "2026-11-01", "kind": "failed"})))
+            .expect_err("kind is not list_runs' name for it");
+        assert_eq!(error.code, Code::BadArgument);
+        assert!(error.message.contains("\"kind\""), "{}", error.message);
+        assert!(error.message.contains("outcome"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_tool_with_no_inputs_refuses_every_argument() {
+        let error = check_argument_names(get_queue::NAME, &args(json!({"limit": 5})))
+            .expect_err("get_queue takes none");
+        assert!(error.message.contains("no arguments"), "{}", error.message);
+    }
+
+    #[test]
+    fn every_schema_names_its_inputs_so_known_arguments_pass() {
+        for tool in all() {
+            let properties = tool.input_schema.get("properties").and_then(Value::as_object);
+            let given: Map<String, Value> = properties
+                .map(|properties| properties.keys().map(|key| (key.clone(), Value::Null)).collect())
+                .unwrap_or_default();
+            check_argument_names(&tool.name, &given).expect("its own names pass");
+        }
+    }
 }

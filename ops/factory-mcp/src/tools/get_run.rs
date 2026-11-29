@@ -438,6 +438,16 @@ mod tests {
         assert!(value.get("truncated").is_none(), "the fixture fits whole");
     }
 
+    /// C2 publishes a column that failed to parse as `{"unparsed": …}`;
+    /// `path` is never rendered here, so it must not fail the call.
+    #[test]
+    fn an_unparsed_path_does_not_fail_get_run() {
+        let mut detail: Value = serde_json::from_str(SUMMARIZED).expect("fixture");
+        detail["summary"]["path"] = json!({"unparsed": "claim>prep,"});
+        let value = call_ok(&Stub::ok(&serde_json::to_string(&detail).expect("body")));
+        assert_eq!(value["summary"]["status"], json!("ok"));
+    }
+
     #[test]
     fn an_unsummarized_run_says_so() {
         let value = call_ok(&Stub::ok(UNSUMMARIZED));

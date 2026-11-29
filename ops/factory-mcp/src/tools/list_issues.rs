@@ -29,6 +29,12 @@ const TITLE_CHARS: usize = 100;
 
 const DEFAULT_LIMIT: i64 = 30;
 
+/// The page asked of GitHub, whatever `limit` is: the issues route lists pull
+/// requests too, and on a factory repository there is about one PR per
+/// issue, so asking for `limit` rows and dropping the PRs would come up short
+/// with nothing to say so.
+const GITHUB_PAGE: usize = 100;
+
 pub fn tool() -> Tool {
     let schema: Map<String, Value> = serde_json::from_value(json!({
         "type": "object",
@@ -83,7 +89,7 @@ fn run<G: GithubApi>(
     limit: i64,
 ) -> Result<String, ToolError> {
     let mut query: Vec<(&str, String)> =
-        vec![("state", state.to_string()), ("per_page", limit.to_string())];
+        vec![("state", state.to_string()), ("per_page", GITHUB_PAGE.to_string())];
     if let Some(labels) = labels.filter(|labels| !labels.is_empty()) {
         // GitHub's `labels` parameter is one comma-separated value.
         query.push(("labels", labels.join(",")));
@@ -98,15 +104,21 @@ fn run<G: GithubApi>(
         return Err(unexpected_status(ROUTE_ISSUES, status, &body));
     }
     let rows = parse_issue_rows(&body).map_err(|error| error.tool_error())?;
-    let items: Vec<Value> =
+    let mut items: Vec<Value> =
         rows.iter().filter(|row| row.pull_request.is_none()).map(issue_item).collect();
+    // More issues exist past this answer when the page held more than `limit`
+    // of them, or when GitHub's page was full (the next page may hold more).
+    // The tool has no page input, so the `truncated` block names the recipe.
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = items.len() > limit || rows.len() == GITHUB_PAGE;
+    items.truncate(limit);
 
     Ok(Capped::list(
         "issues",
         &items,
         &[("held_count", held_count(api, repo)?)],
         None,
-        false,
+        more,
         None,
         SEE,
     ))
@@ -306,7 +318,7 @@ mod tests {
             queries[0],
             [
                 ("state".to_string(), "all".to_string()),
-                ("per_page".to_string(), "5".to_string()),
+                ("per_page".to_string(), "100".to_string()),
                 ("labels".to_string(), "agent,precheck-ready".to_string()),
             ]
         );
@@ -319,6 +331,21 @@ mod tests {
             "no labels pair without the argument: {:?}",
             queries[0]
         );
+    }
+
+    /// `limit` counts issues, after the PRs are dropped: GitHub is asked
+    /// for a full page, and a cut says so.
+    #[test]
+    fn limit_counts_issues_not_rows_and_a_cut_says_so() {
+        let stub = Stub::ok();
+        let value = call_ok(&stub, None, "all", 2);
+        assert_eq!(value["issues"].as_array().expect("issues").len(), 2);
+        assert_eq!(value["truncated"]["shown"], json!(2));
+        assert_eq!(value["truncated"]["see"], json!(SEE));
+
+        let whole = call_ok(&Stub::ok(), None, "all", 30);
+        assert_eq!(whole["issues"].as_array().expect("issues").len(), 4, "the PR is dropped");
+        assert!(whole.get("truncated").is_none(), "a short page is the whole list");
     }
 
     /// C10: a title is cut to 100 characters.

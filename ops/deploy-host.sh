@@ -197,11 +197,15 @@ step_mcp() {
     echo "    unchanged since the last successful build; not rebuilt (FORCE=1 to rebuild)"
     return
   fi
+  local before after
+  before=$(remote "docker inspect -f '{{.State.StartedAt}}' fabro-factory-mcp 2>/dev/null || true")
   remote 'cd ~/fabro && docker compose up -d --build --no-deps factory-mcp'
+  after=$(remote "docker inspect -f '{{.State.StartedAt}}' fabro-factory-mcp")
+  [ "$after" != "$before" ] || warn "fabro-factory-mcp StartedAt did not change ($after); compose may have found nothing to recreate"
   for _ in $(seq 1 30); do
     if curl -fsS -m 5 -o /dev/null "$MCP_URL/health"; then
       stamp_set mcp "$want"
-      echo "    healthy"
+      echo "    healthy; started $after"
       return
     fi
     sleep 2

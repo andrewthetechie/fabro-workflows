@@ -116,7 +116,39 @@ impl Capped {
         next: Option<&dyn Fn(usize) -> Value>,
         see: &str,
     ) -> String {
+        Self::list_window(key, items, fixed, total, more, next, see, false)
+    }
+
+    /// [`Capped::list`] for a list in oldest-first order whose newest items
+    /// matter most (`get_run_routing`'s edges: a wrong route shows at the
+    /// end). A cut keeps the last whole items that fit, and drops from the
+    /// front. `next` gets the shown count, as for `list`.
+    pub fn list_tail<T: Serialize>(
+        key: &str,
+        items: &[T],
+        fixed: &[(&str, Value)],
+        total: Option<usize>,
+        see: &str,
+    ) -> String {
+        Self::list_window(key, items, fixed, total, false, None, see, true)
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "the private body of list and list_tail")]
+    fn list_window<T: Serialize>(
+        key: &str,
+        items: &[T],
+        fixed: &[(&str, Value)],
+        total: Option<usize>,
+        more: bool,
+        next: Option<&dyn Fn(usize) -> Value>,
+        see: &str,
+        tail: bool,
+    ) -> String {
         let items: Vec<String> = items.iter().map(compact).collect();
+        // The n items a cut to n shows: the first n, or for a tail the last n.
+        let window = |n: usize| -> &[String] {
+            if tail { &items[items.len() - n..] } else { &items[..n] }
+        };
         let mut prefix = String::from("{");
         for (name, value) in fixed {
             prefix.push_str(&compact(name));
@@ -129,13 +161,13 @@ impl Capped {
 
         // Bytes of "{fixed…, "key":[<n items>]}" — commas between items only.
         let body_len = |n: usize| -> usize {
-            let items_len: usize = items[..n].iter().map(String::len).sum();
+            let items_len: usize = window(n).iter().map(String::len).sum();
             prefix.len() + items_len + n.saturating_sub(1) + 1
         };
         let render = |n: usize, truncated: Option<&str>| -> String {
             let mut out = String::with_capacity(body_len(n) + 64);
             out.push_str(&prefix);
-            out.push_str(&items[..n].join(","));
+            out.push_str(&window(n).join(","));
             out.push(']');
             if let Some(block) = truncated {
                 out.push(',');
@@ -420,6 +452,21 @@ mod tests {
         let with_one_more = Capped::list("runs", &items[..shown + 1], &[("coverage", json!("the sentence"))], Some(40), false, Some(&empty), "raw-recipe");
         let again = serde_json::from_str::<Value>(&with_one_more).expect("valid JSON");
         assert_eq!(again["truncated"]["shown"].as_u64().expect("shown") as usize, shown);
+    }
+
+    #[test]
+    fn a_tail_list_keeps_the_last_whole_items_that_fit() {
+        let items: Vec<String> = (0..9).map(|i| format!("{i}{}", "x".repeat(999))).collect();
+        let out = Capped::list_tail("edges", &items, &[("total_edges", json!(9))], Some(9), "raw-recipe");
+        assert!(out.len() <= RESULT_CAP);
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        let shown = value["truncated"]["shown"].as_u64().expect("shown") as usize;
+        assert!(shown > 0 && shown < 9, "cut, not emptied: {shown}");
+        let edges = value["edges"].as_array().expect("array");
+        assert_eq!(edges.len(), shown);
+        assert_eq!(edges[shown - 1], json!(items[8]), "the newest item is kept");
+        assert_eq!(edges[0], json!(items[9 - shown]), "the oldest are dropped");
+        assert_eq!(value["truncated"]["see"], json!("raw-recipe"));
     }
 
     #[test]

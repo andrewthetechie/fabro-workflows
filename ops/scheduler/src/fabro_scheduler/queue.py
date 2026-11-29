@@ -140,15 +140,15 @@ def rank(items: Sequence[QueueItem], ceiling: timedelta) -> list[QueueItem]:
         tiers["priority_label"],
         key=lambda item: (item.issue.first_seen, item.issue.number),
     )
-    starved = sorted(
+    past_ceiling = sorted(
         tiers["past_ceiling"],
         key=lambda item: (item.issue.first_seen, item.issue.number),
     )
-    waiting = sorted(
+    by_repo_priority = sorted(
         tiers["repo_priority"],
         key=lambda item: (item.repo_priority, item.issue.number),
     )
-    return overridden + prioritized + starved + waiting
+    return overridden + prioritized + past_ceiling + by_repo_priority
 
 
 def holding_labels(issue: Issue) -> list[str]:

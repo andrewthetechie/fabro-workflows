@@ -273,9 +273,11 @@ Ranges are inclusive. "Default" applies when the input is absent.
 The coverage sentence below is `COVERAGE`. `list_runs` and `get_run` put it in their tool
 descriptions, and `list_runs` repeats it in its result:
 
-> Run history holds released Coder leases only: the backlog, ralph and ralph-v2 issue runs, the
-> pr-review runs the scheduler leases, and issue-sharpen leases. Automation-fired, background and
-> hand-fired runs have no row.
+> Run history holds released Coder leases only: the backlog, ralph and ralph-v2 issue runs and
+> issue-sharpen leases. Automation-fired, background and hand-fired runs have no row.
+
+(Task 12's review dropped "the pr-review runs the scheduler leases": the PR doctor, the one path
+that leased a `pr-review` run, was removed in e193cbf, and `run_history` has no `pr-review` row.)
 
 **`get_factory_map`** — inputs `section?`, `term?`. No upstream.
 - No `section` returns `{"sections": [{name, one line}]}`.

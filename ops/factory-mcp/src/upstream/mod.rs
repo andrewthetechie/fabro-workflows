@@ -34,6 +34,12 @@ where
 /// 60 s total deadline, which that tool enforces.)
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The largest body the client reads. ureq's own default is 10 MB, and one
+/// 1000-event fabro page measured up to 7.9 MB on 2026-11-29 (a run's events
+/// are 5–25 MB, F9), so the default would fail `get_run_routing` on the next
+/// heavier run. Nothing a tool reads comes near this bound.
+pub const MAX_BODY_BYTES: u64 = 64 * 1024 * 1024;
+
 /// The blocking client. Cheap to construct; the tools build one per call inside
 /// `spawn_blocking`.
 pub struct Upstream {
@@ -201,6 +207,8 @@ impl Upstream {
         let status = response.status().as_u16();
         let body = response
             .into_body()
+            .with_config()
+            .limit(MAX_BODY_BYTES)
             .read_to_string()
             .map_err(|error| UpstreamError::transport(route, &error))?;
         Ok((status, body))
@@ -383,6 +391,46 @@ mod tests {
             ),
             "the client's encoder built the query: {request_line}"
         );
+    }
+
+    /// ureq's default 10 MB body limit would fail a heavy fabro event page;
+    /// an 11 MB body must come back whole.
+    #[test]
+    fn a_body_over_ureqs_10_mb_default_is_read_whole() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let size = 11 * 1024 * 1024;
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().expect("accept");
+            let mut reader = BufReader::new(conn.try_clone().expect("clone"));
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("header");
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            let body = format!("\"{}\"", "a".repeat(size - 2));
+            conn.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\
+                     Content-Type: application/json\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .expect("write head");
+            conn.write_all(body.as_bytes()).expect("write body");
+        });
+        let (status, body) = Upstream::new()
+            .get("GET /runs/{id}/events", &format!("http://127.0.0.1:{port}/events"), None)
+            .expect("an 11 MB body is under the limit");
+        server.join().expect("the stub answered");
+        assert_eq!(status, 200);
+        assert_eq!(body.len(), size);
     }
 
     #[test]

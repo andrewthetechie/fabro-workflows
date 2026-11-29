@@ -207,6 +207,17 @@ pub fn date_arg(args: &Map<String, Value>, name: &str) -> Result<Option<String>,
     }
 }
 
+/// An optional whole day, `YYYY-MM-DD` only: for a route that counts whole
+/// days and silently ignores any other form (the scorecard's `from`/`to`,
+/// whose `_parse_date` falls back to the default window on a timestamp).
+pub fn day_arg(args: &Map<String, Value>, name: &str) -> Result<Option<String>, ToolError> {
+    match str_arg(args, name)? {
+        None => Ok(None),
+        Some(value) if is_ymd_shape(value) && is_date(value) => Ok(Some(value.to_string())),
+        Some(_) => Err(bad(name, "must be YYYY-MM-DD: the scorecard counts whole days")),
+    }
+}
+
 /// A required date.
 pub fn req_date_arg(args: &Map<String, Value>, name: &str) -> Result<String, ToolError> {
     date_arg(args, name)?.ok_or_else(|| bad(name, "is required"))
