@@ -355,6 +355,15 @@ def test_a_malformed_run_id_is_a_400(client, bad):
     assert "run_id" in response.json()["detail"]
 
 
+def test_a_run_id_with_a_trailing_newline_is_a_400_not_a_404(client):
+    # `%0A` decodes into the path parameter, and the regex's `$` matches before
+    # a trailing newline: only `fullmatch` keeps this C2's 400 rather than a 404
+    # for a run that was never looked up.
+    response = client.get(f"/api/history/{RUN_A}%0A")
+    assert response.status_code == 400
+    assert "run_id" in response.json()["detail"]
+
+
 def test_an_unparseable_json_column_is_published_as_unparsed(client, store):
     _archive(store, RUN_A, finished="2026-09-20T16:00:00+00:00")
     _summarize(store, RUN_A)

@@ -98,8 +98,10 @@ DEFAULT_CONFIG_PATH = Path("/app/repos.toml")
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-# Fabro's run ids are 26 Crockford base32 characters (factory-mcp C2/C6).
-RUN_ID_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+# Fabro's run ids are 26 Crockford base32 characters (factory-mcp C2/C6). No
+# `^$` anchors: the one use is `fullmatch`, and a `$` would also match before
+# a trailing newline, letting a `%0A` in the path through as a valid id.
+RUN_ID_PATTERN = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
 # The four run outcomes (factory-mcp C1, F2). Anything else as `?kind=` is a 400.
 HISTORY_KINDS = frozenset({"succeeded", "failed", "dead", "lost"})
@@ -718,7 +720,7 @@ def build_app(
         background or hand-fired run id is a 404 here even while fabro still has
         the run; the factory-mcp server's `get_run` falls back to fabro on it.
         """
-        if not RUN_ID_PATTERN.match(run_id):
+        if not RUN_ID_PATTERN.fullmatch(run_id):
             raise HTTPException(
                 status_code=400,
                 detail="run_id must be 26 Crockford base32 characters",
