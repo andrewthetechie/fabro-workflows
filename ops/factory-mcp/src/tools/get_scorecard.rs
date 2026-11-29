@@ -193,6 +193,11 @@ fn run_by_workflow<S: SchedulerApi>(api: &S, args: &ScorecardArgs) -> Result<Str
             field(route, &document, name).map_err(|error| error.tool_error())?.clone(),
         ))
     };
+    // The cap order keeps the same principle as `run_card`'s: the bulkiest,
+    // least headline blocks first. The summarized cards are the headline of a
+    // `by_workflow` call and small by construction; `strata` (one row per
+    // repo x pool x workflow) is the bulk, so it goes first and the cards
+    // stay to the end.
     Ok(Capped::object(
         vec![
             member("window")?,
@@ -203,7 +208,7 @@ fn run_by_workflow<S: SchedulerApi>(api: &S, args: &ScorecardArgs) -> Result<Str
             member("trial")?,
             member("task_reviews")?,
         ],
-        &["workflows", "strata", "task_reviews", "ralph"],
+        &["strata", "task_reviews", "ralph", "workflows"],
         SEE,
     ))
 }
@@ -452,6 +457,35 @@ mod tests {
         assert_eq!(value["truncated"]["omitted"], json!(["models"]));
         assert_eq!(value["truncated"]["see"], json!(SEE));
         assert_eq!(value["runs"], json!(72), "the headline keys stay");
+    }
+
+    /// The byte cap on a `by_workflow` answer: the bulk (`strata`, one row
+    /// per repo x pool x workflow) drops first, and the summarized cards —
+    /// the headline of the call — stay.
+    #[test]
+    fn an_oversized_by_workflow_answer_drops_strata_before_the_cards() {
+        let mut document: Value = serde_json::from_str(WORKFLOWS).expect("fixture");
+        let strata = document.get_mut("strata").and_then(Value::as_array_mut).expect("strata");
+        let row = strata[0].clone();
+        for _ in 0..40 {
+            let mut padded = row.clone();
+            padded
+                .as_object_mut()
+                .expect("row")
+                .insert("pad".to_string(), json!("x".repeat(200)));
+            strata.push(padded);
+        }
+        let stub = Stub { workflows: (200, document.to_string()), ..Stub::ok() };
+        let out = run(&stub, &parsed(json!({"by_workflow": true})))
+            .expect("a cut answer is a result");
+        assert!(out.len() <= RESULT_CAP, "{} bytes", out.len());
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(value["truncated"]["omitted"], json!(["strata"]));
+        assert_eq!(value["truncated"]["see"], json!(SEE));
+        let workflows = value["workflows"].as_object().expect("the cards stay");
+        assert_eq!(workflows.len(), 3, "backlog, ralph and ralph-v2");
+        assert_eq!(workflows["ralph"]["runs"], json!(65));
+        assert!(value.get("strata").is_none(), "the bulk went first");
     }
 
     #[test]

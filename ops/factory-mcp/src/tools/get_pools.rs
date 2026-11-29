@@ -57,12 +57,18 @@ pub fn tool() -> Tool {
 }
 
 pub async fn call(config: &Config, args: &Map<String, Value>) -> Result<String, ToolError> {
-    let hours = inputs::range_arg(args, "hours", 1, 168)?.unwrap_or(24) as u32;
+    let hours = parse_hours(args)?;
     let api = Scheduler::new(&config.scheduler_url);
     // C4: every upstream call runs in spawn_blocking.
     tokio::task::spawn_blocking(move || run(&api, hours))
         .await
         .expect("the get_pools blocking task")
+}
+
+/// C6 and C10: `hours` is an integer from 1 to 168, default 24, checked before
+/// any URL is built.
+fn parse_hours(args: &Map<String, Value>) -> Result<u32, ToolError> {
+    Ok(inputs::range_arg(args, "hours", 1, 168)?.unwrap_or(24) as u32)
 }
 
 /// One pool of a box group (C10): the lease passes through whole, `null` when
@@ -280,6 +286,17 @@ mod tests {
         assert_eq!(health["miss_rate"], json!(0.0));
     }
 
+    /// C10: the default window is 24 hours; the range ends are inclusive.
+    #[test]
+    fn hours_defaults_to_24_and_the_range_is_inclusive() {
+        let none = json!({}).as_object().expect("object").clone();
+        assert_eq!(parse_hours(&none).expect("the default"), 24);
+        for (given, want) in [(1, 1), (24, 24), (168, 168)] {
+            let args = json!({"hours": given}).as_object().expect("object").clone();
+            assert_eq!(parse_hours(&args).expect("in range"), want);
+        }
+    }
+
     /// C6: `hours` outside 1–168 is `bad_argument` and reaches no upstream —
     /// with a dead scheduler URL the answer would be `upstream_unavailable`
     /// if the call ever left the process.
@@ -339,5 +356,6 @@ mod tests {
         let error = run(&stub, 24).expect_err("lease and box_host are required keys");
         assert_eq!(error.code.as_str(), "upstream_unavailable");
         assert!(error.message.contains("GET /api/pools"), "{}", error.message);
+        assert!(error.message.contains("lease"), "{}", error.message);
     }
 }
