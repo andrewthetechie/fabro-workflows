@@ -377,6 +377,29 @@ fn healthcheck_probes_the_local_health_route() {
     assert!(!factory_mcp::healthcheck(closed_port));
 }
 
+/// Step 6: the `healthcheck` subcommand itself — C4's exit codes, and the port
+/// from `FACTORY_MCP_PORT` — needs no secrets, as the compose healthcheck runs it.
+#[test]
+fn the_healthcheck_subcommand_exits_zero_only_on_a_live_server() {
+    let healthcheck = |port: u16| {
+        Command::new(env!("CARGO_BIN_EXE_factory-mcp"))
+            .arg("healthcheck")
+            .env("FACTORY_MCP_PORT", port.to_string())
+            .env_remove("FACTORY_MCP_TOKEN")
+            .env_remove("FABRO_API_TOKEN")
+            .env_remove("GITHUB_TOKEN")
+            .status()
+            .expect("run factory-mcp healthcheck")
+    };
+    let base = spawn_server();
+    let port: u16 = base.rsplit(':').next().expect("port").parse().expect("port");
+    assert!(healthcheck(port).success(), "a live server: exit 0");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let closed_port = closed.local_addr().expect("addr").port();
+    drop(closed);
+    assert_eq!(healthcheck(closed_port).code(), Some(1), "nothing listens: exit 1");
+}
+
 /// Step 8: after calls made with the token, no captured log line contains it
 /// (C5). This one drives the real binary, because the log goes to its stderr.
 #[test]
