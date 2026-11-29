@@ -55,7 +55,7 @@ starts.
 | 09c | Reviewer rule: a diff that changes a workflow file is blocking. Scoped-command rule in `plan.md.j2` and `iterate.md.j2` | #45 | `ralph` and `backlog` prompts, `_shared/review-merge` (R10) | workflow only | — | 09a | todo |
 | **Phase 4: resilience and measurement** | | | | | | | |
 | 10 | Andon cord, **layers 2 and 3 only**: pause a repository after 2 `base-broken` runs and file one "main is red" issue; a fleet-wide stop on repeated instant failures | #24 | `ops/scheduler/`, `ops/scheduler/tests/` | `make deploy-scheduler` | — | — | todo |
-| 11 | `plan_gate` criterion coverage, shadow only (`plan_uncovered`) | #74 | `ralph/workflow.fabro` (`plan_gate`), `ops/gate_tests/test_ralph.py`, summary keys | workflow (and scheduler, if summary keys change) | — | — | todo |
+| 11 | `plan_gate` criterion coverage, shadow only (`plan_uncovered`), **both arms** (scope comment 2026-11-29) | #74 | `ralph/workflow.fabro` + `ralph-v2/workflow.fabro` (`plan_gate`, byte-identical, R10), `ops/gate_tests/test_ralph.py`, `ops/scheduler/.../summary.py` `store.py` `scorecard.py` | workflow + `make deploy-scheduler` | host (baseline) | — | todo |
 | 12 | Compute #76's baseline. Build Phase 3a if at least 5% of Tasks reach rung 3; otherwise close #76 | #76 | `ops/iterate-attempts.py` over two weeks of events | — | host | — | todo |
 | 13 | Compute #77's baseline. Build shadow overlap logging if overlap repairs reach at least one a week; otherwise close #77 | #77 | scorecard collector; then `ops/scheduler/.../dispatch.py` | `make deploy-scheduler` if built | host | — | todo |
 
