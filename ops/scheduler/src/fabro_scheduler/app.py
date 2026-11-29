@@ -51,12 +51,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
@@ -1244,6 +1244,23 @@ def build_app(
         )
         return {"cancelled_run_id": held.run_id}
 
+    # The pages' theme is the operator's, kept in a cookie rather than in a script:
+    # every page renders dark unless this cookie says light, and the masthead's toggle
+    # is a real form like every other control here. A GET carries the preference back
+    # only in the redirect, so no link preload can flip it.
+    @app.post("/theme")
+    async def set_theme(request: Request) -> RedirectResponse:
+        # The body is parsed here rather than with `request.form()`, which asserts on
+        # python-multipart even for a urlencoded body and this service does not carry it.
+        fields = parse_qs((await request.body()).decode("utf-8", "replace"))
+        theme = "light" if fields.get("theme", [""])[0] == "light" else "dark"
+        response = RedirectResponse(_theme_next((fields.get("next") or [""])[0]), status_code=303)
+        response.set_cookie(
+            "fabro_theme", theme, max_age=365 * 24 * 60 * 60, path="/", samesite="lax"
+        )
+        log.info("theme: %s", theme)
+        return response
+
     @app.get("/", response_class=HTMLResponse)
     def queue_page(request: Request) -> HTMLResponse:
         items, now = current_queue()
@@ -1449,6 +1466,13 @@ DEFAULT_WINDOW_DAYS = 7
 MAX_WINDOW_DAYS = 400
 DEFAULT_TREND_WEEKS = 12
 MAX_TREND_WEEKS = 52
+
+
+def _theme_next(value: object) -> str:
+    """The page a theme change returns to, or `/` for anything that is not local."""
+    if isinstance(value, str) and value.startswith("/") and not value.startswith("//"):
+        return value
+    return "/"
 
 
 def _window(

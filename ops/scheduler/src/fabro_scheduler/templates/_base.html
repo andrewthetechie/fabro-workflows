@@ -1,5 +1,9 @@
+{# Dark is the default. The operator's choice lives in a cookie, so the page is painted
+   right on the first response: there is no script to run and nothing to flash. #}
+{% set theme = 'light' if request.cookies.get('fabro_theme') == 'light' else 'dark' %}
+{% set other = 'dark' if theme == 'light' else 'light' %}
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,6 +17,11 @@
   <span class="brand">Fabro scheduler</span>
   {% include "_nav.html" with context %}
   {% block status %}{% endblock %}
+  <form method="post" action="/theme" class="theme">
+    <input type="hidden" name="theme" value="{{ other }}">
+    <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+    <button type="submit" class="small theme-toggle" aria-label="Switch to the {{ other }} theme">Switch to {{ other }}</button>
+  </form>
 </header>
 <main class="{% block width %}page{% endblock %}">
 {% block content %}{% endblock %}

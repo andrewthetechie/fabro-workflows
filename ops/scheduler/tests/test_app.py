@@ -1221,6 +1221,45 @@ def test_the_history_page_links_back_to_the_queue(client):
     assert ">Run history</span>" in nav
 
 
+def test_the_pages_ship_dark(client):
+    for path in ("/", "/history"):
+        body = client.get(path).text
+        assert 'data-theme="dark"' in body
+        assert 'action="/theme"' in body
+        assert 'value="light"' in body
+
+
+def test_the_theme_toggle_switches_to_light_and_remembers_it(client):
+    switched = client.post(
+        "/theme", data={"theme": "light", "next": "/history?sort=kind"},
+        follow_redirects=False,
+    )
+    assert switched.status_code == 303
+    assert switched.headers["location"] == "/history?sort=kind"
+
+    body = client.get("/history?sort=kind").text
+    assert 'data-theme="light"' in body
+    assert 'value="dark"' in body          # the toggle now offers the way back
+
+    client.post("/theme", data={"theme": "dark", "next": "/"}, follow_redirects=False)
+    assert 'data-theme="dark"' in client.get("/").text
+
+
+def test_an_unknown_theme_falls_back_to_dark(client):
+    client.post("/theme", data={"theme": "light", "next": "/"}, follow_redirects=False)
+    client.post("/theme", data={"theme": "sepia", "next": "/"}, follow_redirects=False)
+    assert 'data-theme="dark"' in client.get("/").text
+
+
+def test_the_theme_redirect_stays_on_the_site(client):
+    for target in ("//evil.example/x", "https://evil.example/x", "history"):
+        response = client.post(
+            "/theme", data={"theme": "dark", "next": target}, follow_redirects=False,
+        )
+        assert response.headers["location"] == "/"
+
+
+
 def test_both_pages_still_render(client):
     assert client.get("/").status_code == 200
     assert client.get("/history").status_code == 200
