@@ -5,16 +5,17 @@
 # `main` deploys*), so these run on every push: `make hooks` installs the pre-push
 # hook (ops/hooks/pre-push) that runs this. They need no host, no container and no
 # LAN — only jq, awk, git, python3.11, uv (for the pytest suites, which it fetches once and
-# then caches) and (when the fabro-io tree changed) cargo — so they are cheap enough to gate
-# every push.
+# then caches) and (when a Rust crate's tree changed) cargo — so they are cheap enough to
+# gate every push.
 #
 # The gates are the commands AGENTS.md *Validating* used to list by hand. Each one
 # is echoed as it starts; with `set -e` the script stops at the first failure, so
 # `make check` exits non-zero exactly when a gate fails.
 #
 # Environment:
-#   CHECK_CARGO=always|auto|never   when to run `cargo test` in ops/fabro-io/
-#                                    (default auto: only when that tree changed)
+#   CHECK_CARGO=always|auto|never   when to run `cargo test` in ops/fabro-io/ and
+#                                    ops/factory-mcp/ (default auto: only when one of
+#                                    those trees changed)
 #   CHECK_SHELL=always|never        whether to run ops/test-gates.sh, the gate tests in
 #                                    ops/gate_tests/ (default always). ~2,400 checks,
 #                                    ~35s in parallel: kept out of the pre-push hook,
@@ -91,18 +92,20 @@ echo "  ok: $n workflow.toml files parse"
 say "workflow version payload, per package"
 "$PY" ops/check-payload.py
 
-# 7. The output schemas (ADR 0016 D7) are compiled in Rust: cargo test in
-#    ops/fabro-io/ compiles every _io/schemas/*.schema.json under draft 2020-12.
-#    Compiling Rust is slow, so by default this runs only when that tree (or the
-#    schemas it reads) changed vs origin/main. CHECK_CARGO overrides: auto (default),
-#    always (every push — the CI backstop), never.
-say "cargo test (ops/fabro-io) — schemas compile"
+# 7. The Rust crates. The output schemas (ADR 0016 D7) are compiled in Rust: cargo
+#    test in ops/fabro-io/ compiles every _io/schemas/*.schema.json under draft
+#    2020-12. cargo test in ops/factory-mcp/ runs the Factory MCP server's tests
+#    (ADR 0035, docs/plans/factory-mcp). Compiling Rust is slow, so by default this
+#    runs only when one of those trees (or the schemas fabro-io reads) changed vs
+#    origin/main. CHECK_CARGO overrides: auto (default), always (every push — the CI
+#    backstop), never.
+say "cargo test (ops/fabro-io, ops/factory-mcp)"
 case "${CHECK_CARGO:-auto}" in
     always) RUN_CARGO=1 ;;
     never)  RUN_CARGO=0 ;;
     auto)
-        if git diff --quiet origin/main -- ops/fabro-io .fabro/workflows/_io/schemas 2>/dev/null; then
-            echo "  skipped: ops/fabro-io and _io/schemas unchanged since origin/main (CHECK_CARGO=always to force)"
+        if git diff --quiet origin/main -- ops/fabro-io .fabro/workflows/_io/schemas ops/factory-mcp 2>/dev/null; then
+            echo "  skipped: ops/fabro-io, _io/schemas and ops/factory-mcp unchanged since origin/main (CHECK_CARGO=always to force)"
             RUN_CARGO=0
         else
             RUN_CARGO=1
@@ -115,6 +118,7 @@ case "${CHECK_CARGO:-auto}" in
 esac
 if [ "$RUN_CARGO" = 1 ]; then
     (cd ops/fabro-io && cargo test)
+    (cd ops/factory-mcp && cargo test --locked)
 fi
 
 # 8. The graph invariants (ADR 0019, #12): R1-R8 over every package and shared phase. The

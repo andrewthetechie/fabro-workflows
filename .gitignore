@@ -3,6 +3,7 @@
 context/
 .pi/
 ops/fabro-io/target/
+ops/factory-mcp/target/
 
 # python bytecode
 __pycache__/

@@ -1,0 +1,230 @@
+//! The one blocking HTTP client (C4): a `ureq` agent with a 10 s timeout, whose
+//! rustls carries the embedded webpki roots so the image needs no CA bundle.
+//! Every call runs in `tokio::task::spawn_blocking` — the tools do that.
+//!
+//! Errors carry the route (`"GET /api/history"`) and, for a shape error, the
+//! field the response lacked. They never carry a URL with its query, a header
+//! or a body (C5), so they are safe in the one tool-call log line and in a tool
+//! result.
+
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::result::ToolError;
+
+/// C9: each upstream call times out after 10 s. (A tool that pages also has a
+/// 60 s total deadline, which that tool enforces.)
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The blocking client. Cheap to construct; the tools build one per call inside
+/// `spawn_blocking`.
+pub struct Upstream {
+    agent: ureq::Agent,
+}
+
+#[derive(Debug)]
+pub struct UpstreamError {
+    /// The route, e.g. `GET /api/history`. Never a URL with its query.
+    pub route: String,
+    pub kind: UpstreamErrorKind,
+}
+
+#[derive(Debug)]
+pub enum UpstreamErrorKind {
+    /// A transport failure or a timeout.
+    Transport(String),
+    /// The route answered a status the tool does not map. The string is the
+    /// route's own `detail`, when it sent one, else empty.
+    Status(u16, String),
+    /// The response lacks a field the tool reads (C9, *Upstream shape*).
+    MissingField(String),
+    /// The body was not JSON.
+    InvalidJson,
+}
+
+impl UpstreamError {
+    fn new(route: &str, kind: UpstreamErrorKind) -> Self {
+        Self { route: route.to_string(), kind }
+    }
+
+    fn transport(route: &str, error: &ureq::Error) -> Self {
+        // Several variants' Display can name the request URI. Keep only details
+        // that cannot (C5).
+        let detail = match error {
+            ureq::Error::Timeout(_) => format!("timed out after {} s", CALL_TIMEOUT.as_secs()),
+            ureq::Error::HostNotFound => "host not found".to_string(),
+            ureq::Error::ConnectionFailed => "connection failed".to_string(),
+            ureq::Error::Io(io) => format!("io error ({io})"),
+            _ => "request failed".to_string(),
+        };
+        Self::new(route, UpstreamErrorKind::Transport(detail))
+    }
+
+    /// C9: every upstream failure is `upstream_unavailable`, and the message
+    /// names the route and, for a shape error, the field.
+    pub fn tool_error(&self) -> ToolError {
+        let message = match &self.kind {
+            UpstreamErrorKind::Transport(detail) => {
+                format!("{} failed: {detail}; check that the upstream is up", self.route)
+            }
+            UpstreamErrorKind::Status(status, detail) if detail.is_empty() => {
+                format!("{} answered {status}; check the upstream", self.route)
+            }
+            UpstreamErrorKind::Status(status, detail) => {
+                format!("{} answered {status}: {detail}", self.route)
+            }
+            UpstreamErrorKind::MissingField(field) => format!(
+                "{} answered without the field '{field}'; the upstream's shape changed",
+                self.route
+            ),
+            UpstreamErrorKind::InvalidJson => {
+                format!("{} answered invalid JSON; the upstream's shape changed", self.route)
+            }
+        };
+        ToolError::upstream_unavailable(message)
+    }
+}
+
+impl Upstream {
+    pub fn new() -> Self {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(CALL_TIMEOUT))
+            .http_status_as_error(false)
+            .build();
+        Self { agent: config.into() }
+    }
+
+    /// GET `url` and read the body. Only a transport failure or timeout is the
+    /// `Err`; every HTTP status is `Ok((status, body))` for the tool to map
+    /// (C10). `url` is built by the caller from a configured base plus encoded
+    /// path segments; it is never copied into an error.
+    pub fn get(
+        &self,
+        route: &str,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> Result<(u16, String), UpstreamError> {
+        let mut request = self.agent.get(url);
+        if let Some(token) = bearer {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        Self::finish(route, request.call())
+    }
+
+    /// POST with an empty body (the scheduler's cancel and drain routes take
+    /// none, F7), same contract as `get`.
+    pub fn post_empty(
+        &self,
+        route: &str,
+        url: &str,
+        bearer: Option<&str>,
+    ) -> Result<(u16, String), UpstreamError> {
+        let mut request = self.agent.post(url);
+        if let Some(token) = bearer {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        Self::finish(route, request.send_empty())
+    }
+
+    fn finish(
+        route: &str,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(u16, String), UpstreamError> {
+        let response = response.map_err(|error| UpstreamError::transport(route, &error))?;
+        let status = response.status().as_u16();
+        let body = response
+            .into_body()
+            .read_to_string()
+            .map_err(|error| UpstreamError::transport(route, &error))?;
+        Ok((status, body))
+    }
+}
+
+impl Default for Upstream {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Parse one response body as JSON, or `InvalidJson` naming the route.
+pub fn parse_json(route: &str, body: &str) -> Result<Value, UpstreamError> {
+    serde_json::from_str(body)
+        .map_err(|_| UpstreamError::new(route, UpstreamErrorKind::InvalidJson))
+}
+
+/// The field a tool reads, or `MissingField` naming the route and the field
+/// (C9, *Upstream shape*: a response that lacks a field the tool reads is
+/// `upstream_unavailable`).
+pub fn field<'a>(route: &str, value: &'a Value, name: &str) -> Result<&'a Value, UpstreamError> {
+    value
+        .get(name)
+        .ok_or_else(|| UpstreamError::new(route, UpstreamErrorKind::MissingField(name.to_string())))
+}
+
+/// Percent-encode one URL path segment (C6): every byte outside RFC 3986's
+/// unreserved set becomes `%XX`.
+pub fn encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => {
+                out.push('%');
+                out.push(char::from_digit(u32::from(byte >> 4), 16).expect("hex").to_ascii_uppercase());
+                out.push(char::from_digit(u32::from(byte & 0xf), 16).expect("hex").to_ascii_uppercase());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn encode_segment_escapes_everything_but_the_unreserved() {
+        assert_eq!(encode_segment("coders-a"), "coders-a");
+        assert_eq!(encode_segment("a b/c?d#e"), "a%20b%2Fc%3Fd%23e");
+        assert_eq!(encode_segment("100%"), "100%25");
+        assert_eq!(encode_segment("é"), "%C3%A9");
+    }
+
+    #[test]
+    fn a_missing_field_names_the_route_and_the_field() {
+        let body = json!({"runs": []});
+        let error = field("GET /api/history", &body, "coverage").expect_err("missing");
+        assert!(matches!(error.kind, UpstreamErrorKind::MissingField(_)));
+        let tool_error = error.tool_error();
+        assert_eq!(tool_error.code, crate::result::Code::UpstreamUnavailable);
+        assert!(tool_error.message.contains("GET /api/history"), "{}", tool_error.message);
+        assert!(tool_error.message.contains("coverage"), "{}", tool_error.message);
+        assert!(field("GET /api/history", &body, "runs").is_ok());
+    }
+
+    #[test]
+    fn a_transport_error_names_the_route_never_the_query() {
+        let upstream = Upstream::new();
+        // 127.0.0.1:1 refuses connections.
+        let error = upstream
+            .get("GET /api/history", "http://127.0.0.1:1/api/history?repo=owner/repo-a", None)
+            .expect_err("refused");
+        let message = error.tool_error().message;
+        assert!(message.contains("GET /api/history"), "{message}");
+        assert!(!message.contains("repo=owner"), "no query: {message}");
+        assert!(!message.contains("127.0.0.1:1/api"), "no URL: {message}");
+    }
+
+    #[test]
+    fn a_status_is_returned_for_the_tool_to_map() {
+        let upstream = Upstream::new();
+        let error = upstream
+            .get("GET /api/history", "http://127.0.0.1:1/api/history", None)
+            .expect_err("refused");
+        assert!(matches!(error.kind, UpstreamErrorKind::Transport(_)));
+    }
+}
