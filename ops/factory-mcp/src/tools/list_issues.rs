@@ -258,6 +258,23 @@ mod tests {
             json!(["enhancement", "agent", "precheck-blocked"]),
             "the labels pass through"
         );
+
+        // C10's item is exactly these six keys: a seventh, or one lost, is a
+        // contract change, not a detail.
+        for issue in issues {
+            let mut keys: Vec<&str> = issue
+                .as_object()
+                .expect("an object")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                ["held", "labels", "number", "precheck", "split_parent", "title"],
+                "C10's item keys"
+            );
+        }
     }
 
     /// C10: `held_count` comes from the two search calls' `total_count` —

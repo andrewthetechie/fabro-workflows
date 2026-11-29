@@ -142,9 +142,10 @@ fn run_issue<G: GithubApi>(
         .map(str::to_string);
 
     let Some((marker, evidence)) = newest_marker(api, repo, issue, deadline)? else {
+        // A comment read that failed returned its own error above, so this is
+        // only ever "the comments were read and none carries a marker".
         return Err(ToolError::not_found(format!(
-            "{repo}#{issue} has no fabro:precheck marker comment; the precheck has not \
-             judged it (or its comments could not be read)"
+            "{repo}#{issue} has no fabro:precheck marker comment; the precheck has not judged it"
         )));
     };
 
