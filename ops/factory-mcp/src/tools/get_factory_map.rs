@@ -69,11 +69,11 @@ fn render(args: &Map<String, Value>) -> Result<String, ToolError> {
     let catalogue = catalogue::get().map_err(ToolError::upstream_unavailable)?;
     match (section.as_deref(), term) {
         (None, None) => Ok(sections()),
-        (Some("packages"), None) => Ok(Capped::list("packages", &catalogue.packages, &[], None, None, SEE)),
-        (Some("labels"), None) => Ok(Capped::list("labels", &catalogue.labels, &[], None, None, SEE)),
+        (Some("packages"), None) => Ok(Capped::list("packages", &catalogue.packages, &[], None, false, None, SEE)),
+        (Some("labels"), None) => Ok(Capped::list("labels", &catalogue.labels, &[], None, false, None, SEE)),
         (Some("terms"), None) => Ok(term_names(catalogue)),
         (Some("terms"), Some(term)) => term_entry(catalogue, term),
-        (Some("adrs"), None) => Ok(Capped::list("adrs", &catalogue.adrs, &[], None, None, SEE)),
+        (Some("adrs"), None) => Ok(Capped::list("adrs", &catalogue.adrs, &[], None, false, None, SEE)),
         // `section_arg` has already restricted the value to the four names.
         (Some(other), _) => Err(inputs::bad("section", &format!("must be packages, labels, terms or adrs (got '{other}')"))),
         (None, Some(_)) => unreachable!("term without section=terms returned above"),
@@ -85,7 +85,7 @@ fn sections() -> String {
         .iter()
         .map(|(name, about)| json!({"name": name, "about": about}))
         .collect();
-    Capped::list("sections", &items, &[], None, None, SEE)
+    Capped::list("sections", &items, &[], None, false, None, SEE)
 }
 
 /// C10: the terms section is the names only, retired terms marked.
@@ -97,7 +97,7 @@ fn term_names(catalogue: &Catalogue) -> String {
             if term.retired { format!("{} (retired)", term.name) } else { term.name.clone() }
         })
         .collect();
-    Capped::list("terms", &names, &[], None, None, SEE)
+    Capped::list("terms", &names, &[], None, false, None, SEE)
 }
 
 /// One term in full, matched case-insensitively; an unknown term is not_found.

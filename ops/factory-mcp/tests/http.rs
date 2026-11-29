@@ -327,15 +327,14 @@ fn one_bad_argument_per_input_rule() {
 
 /// Step 5: every not-yet-built tool, called through the rmcp router with
 /// valid inputs, answers `is_error: true` with the C9 placeholder code
-/// (`get_factory_map`, built in task 04, has its own test below).
+/// (`get_factory_map` (task 04), `list_runs` and `get_run` (task 05) are
+/// built and have their own tests).
 #[test]
 fn every_stub_answers_the_not_built_placeholder() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
     let calls: Vec<(&str, Value)> = vec![
-        ("list_runs", json!({"since": "2026-11-01", "limit": 20})),
-        ("get_run", json!({"run_id": RUN_ID})),
         ("get_run_routing", json!({"run_id": RUN_ID, "limit": 40})),
         ("get_scorecard", json!({"from": "2026-11-01", "by_workflow": true})),
         ("get_queue", json!({})),
@@ -391,6 +390,26 @@ fn get_factory_map_answers_over_http() {
 
     let result = mcp.call("get_factory_map", json!({"section": "terms", "term": "No Such Term"}));
     assert_eq!(error_code(&result), "not_found");
+}
+
+/// list_runs and get_run (task 05) through the rmcp router: wired to the
+/// scheduler client, so with no scheduler at the configured URL they answer
+/// `upstream_unavailable`, never the not-built placeholder.
+#[test]
+fn the_history_tools_are_wired_to_the_scheduler() {
+    let base = spawn_server();
+    let mut mcp = Mcp::new(&base, Some(TOKEN));
+    mcp.initialize();
+    for (tool, arguments) in [
+        ("list_runs", json!({"since": "2026-11-01"})),
+        ("get_run", json!({"run_id": RUN_ID})),
+    ] {
+        let result = mcp.call(tool, arguments.clone());
+        let text = result["content"][0]["text"].as_str().expect("text");
+        assert_eq!(error_code(&result), "upstream_unavailable", "{tool}: {text}");
+        assert!(!text.contains("not built yet"), "{tool} is built: {text}");
+        assert!(text.contains("GET /api/history"), "{tool} names the route: {text}");
+    }
 }
 
 /// Step 6: the healthcheck probe against a server bound to an ephemeral port.

@@ -98,17 +98,22 @@ impl Capped {
     /// whole item that fits.
     ///
     /// `fixed` are the fields before the array (e.g. `coverage`). `total` is the
-    /// upstream's full count when known (`"total": null` otherwise). `next` is
-    /// the argument object of the call that continues the list; when it is
-    /// `None`, or when not even the first item fits (so no next call can
-    /// continue), the `truncated` block points at the skill's raw recipe `see`
-    /// instead (C8).
+    /// upstream's full count when known (`"total": null` otherwise). `more`
+    /// says items exist beyond `items` (the tool's row cap cut, e.g.
+    /// `list_runs`' limit+1 probe): the `truncated` block is then emitted even
+    /// when everything fits, because the caller must learn the list continues.
+    /// `next` builds the argument object of the call that continues the list
+    /// from the number of items shown — the shown count decides the cursor, so
+    /// it cannot be precomputed. When it is `None`, or when not even the first
+    /// item fits (so no next call can continue), the `truncated` block points
+    /// at the skill's raw recipe `see` instead (C8).
     pub fn list<T: Serialize>(
         key: &str,
         items: &[T],
         fixed: &[(&str, Value)],
         total: Option<usize>,
-        next: Option<Value>,
+        more: bool,
+        next: Option<&dyn Fn(usize) -> Value>,
         see: &str,
     ) -> String {
         let items: Vec<String> = items.iter().map(compact).collect();
@@ -141,20 +146,20 @@ impl Capped {
         };
 
         let whole = body_len(items.len()) + 1;
-        if whole <= RESULT_CAP {
+        if !more && whole <= RESULT_CAP {
             return render(items.len(), None);
         }
         let mut shown = items.len();
         loop {
-            shown = shown.saturating_sub(1);
-            let next = if shown > 0 { next.as_ref() } else { None };
-            let block = list_truncated(shown, total, next, see);
+            let next = if shown > 0 { next.map(|f| f(shown)) } else { None };
+            let block = list_truncated(shown, total, next.as_ref(), see);
             let cut = body_len(shown) + block.len() + 2;
             if cut <= RESULT_CAP || shown == 0 {
                 // At shown == 0 nothing fits; the block says so and the fixed
                 // fields are the tool's own design budget.
                 return render(shown, Some(&block));
             }
+            shown -= 1;
         }
     }
 
@@ -164,15 +169,32 @@ impl Capped {
     /// name in `drop_order` still does not fit, every remaining field is dropped
     /// too — the byte cap wins over any row cap (C8).
     pub fn object(fields: Vec<(String, Value)>, drop_order: &[&str], see: &str) -> String {
-        let mut fields: Vec<(String, String)> =
-            fields.into_iter().map(|(name, value)| (name, compact(&value))).collect();
+        let fields = fields.into_iter().map(|(name, value)| ObjField::Value(name, value)).collect();
+        Self::object_fields(fields, drop_order, see)
+    }
+
+    /// [`Capped::object`] with nested objects: a drop-order name no top-level
+    /// field carries is looked up inside the nested objects, so one order can
+    /// span both levels (`get_run` drops `task_reviews`, then the summary's
+    /// own `task_plans`, …). Names must be unique across the levels.
+    pub fn object_fields(fields: Vec<ObjField>, drop_order: &[&str], see: &str) -> String {
+        let mut fields: Vec<(String, Slot)> = fields
+            .into_iter()
+            .map(|field| match field {
+                ObjField::Value(name, value) => (name, Slot::Plain(compact(&value))),
+                ObjField::Object(name, inner) => (
+                    name,
+                    Slot::Nested(inner.into_iter().map(|(k, v)| (k, compact(&v))).collect()),
+                ),
+            })
+            .collect();
         let mut omitted: Vec<String> = Vec::new();
-        let render = |fields: &[(String, String)], omitted: &[String]| -> String {
+        let render = |fields: &[(String, Slot)], omitted: &[String]| -> String {
             let mut out = String::from("{");
-            for (name, value) in fields {
+            for (name, slot) in fields {
                 out.push_str(&compact(name));
                 out.push(':');
-                out.push_str(value);
+                out.push_str(&slot.render());
                 out.push(',');
             }
             if !omitted.is_empty() {
@@ -189,19 +211,73 @@ impl Capped {
             return whole;
         }
         for name in drop_order {
+            // A top-level field with the name, else the first nested object
+            // holding it. A name neither level carries drops nothing.
             if let Some(position) = fields.iter().position(|(key, _)| key == name) {
                 fields.remove(position);
                 omitted.push((*name).to_string());
+            } else {
+                // A nested field: the first nested object holding the name
+                // loses it.
+                let found = fields.iter_mut().find_map(|(_, slot)| match slot {
+                    Slot::Nested(inner) => inner
+                        .iter()
+                        .position(|(key, _)| key == name)
+                        .map(|position| (inner, position)),
+                    Slot::Plain(_) => None,
+                });
+                if let Some((inner, position)) = found {
+                    inner.remove(position);
+                    omitted.push((*name).to_string());
+                }
             }
             let candidate = render(&fields, &omitted);
             if candidate.len() <= RESULT_CAP {
                 return candidate;
             }
         }
-        for (name, _) in fields.drain(..) {
+        for (name, slot) in fields.drain(..) {
             omitted.push(name);
+            if let Slot::Nested(inner) = slot {
+                omitted.extend(inner.into_iter().map(|(key, _)| key));
+            }
         }
         render(&[], &omitted)
+    }
+}
+
+/// One field of a [`Capped::object_fields`] result: a plain value, or a nested
+/// object whose own fields the same drop order can name.
+pub enum ObjField {
+    Value(String, Value),
+    Object(String, Vec<(String, Value)>),
+}
+
+/// A field's already-compacted value, or a nested object's compacted fields.
+enum Slot {
+    Plain(String),
+    Nested(Vec<(String, String)>),
+}
+
+impl Slot {
+    fn render(&self) -> String {
+        match self {
+            Slot::Plain(text) => text.clone(),
+            Slot::Nested(inner) => {
+                let mut out = String::from("{");
+                for (name, value) in inner {
+                    out.push_str(&compact(name));
+                    out.push(':');
+                    out.push_str(value);
+                    out.push(',');
+                }
+                if !inner.is_empty() {
+                    out.pop();
+                }
+                out.push('}');
+                out
+            }
+        }
     }
 }
 
@@ -228,7 +304,7 @@ mod tests {
     /// item padded to size. `{"runs":["…"]}` with an empty item is 13 bytes.
     fn list_of(target: usize) -> String {
         let pad = target - 13;
-        Capped::list("runs", &["x".repeat(pad)], &[], None, None, "raw-recipe")
+        Capped::list("runs", &["x".repeat(pad)], &[], None, false, None, "raw-recipe")
     }
 
     #[test]
@@ -256,7 +332,8 @@ mod tests {
     fn a_list_is_cut_at_the_last_whole_item_that_fits() {
         let items: Vec<String> = (0..9).map(|i| format!("{i}{}", "x".repeat(999))).collect();
         let next = json!({"since": "2026-11-01", "cursor": "…"});
-        let out = Capped::list("runs", &items, &[("coverage", json!("the sentence"))], Some(40), Some(next.clone()), "raw-recipe");
+        let next_fn = |_: usize| next.clone();
+        let out = Capped::list("runs", &items, &[("coverage", json!("the sentence"))], Some(40), false, Some(&next_fn), "raw-recipe");
         assert!(out.len() <= RESULT_CAP);
         let value: Value = serde_json::from_str(&out).expect("valid JSON");
         let shown = value["truncated"]["shown"].as_u64().expect("shown") as usize;
@@ -267,15 +344,44 @@ mod tests {
         assert_eq!(value["truncated"]["next"], next);
         assert_eq!(value["coverage"], json!("the sentence"));
         // One more item would not have fit.
-        let with_one_more = Capped::list("runs", &items[..shown + 1], &[("coverage", json!("the sentence"))], Some(40), Some(json!({})), "raw-recipe");
+        let empty = |_: usize| json!({});
+        let with_one_more = Capped::list("runs", &items[..shown + 1], &[("coverage", json!("the sentence"))], Some(40), false, Some(&empty), "raw-recipe");
         let again = serde_json::from_str::<Value>(&with_one_more).expect("valid JSON");
         assert_eq!(again["truncated"]["shown"].as_u64().expect("shown") as usize, shown);
     }
 
     #[test]
+    fn the_next_arguments_come_from_the_shown_count() {
+        // The cursor of a cut page must name the last *shown* item, so `next`
+        // is a function of the shown count, never a precomputed value.
+        let items: Vec<String> = (0..9).map(|i| format!("{i}{}", "x".repeat(999))).collect();
+        let next = |shown: usize| json!({"cursor": format!("after item {shown}")});
+        let out = Capped::list("runs", &items, &[], None, false, Some(&next), "raw-recipe");
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        let shown = value["truncated"]["shown"].as_u64().expect("shown");
+        assert!(shown > 0 && shown < 9);
+        assert_eq!(value["truncated"]["next"]["cursor"], json!(format!("after item {shown}")));
+    }
+
+    #[test]
+    fn a_row_cap_cut_is_truncated_even_when_the_bytes_fit() {
+        // `more`: the tool's row cap cut the list (list_runs' limit+1 probe),
+        // so the truncated block appears although nothing was byte-cut.
+        let next = |shown: usize| json!({"cursor": format!("row {shown}")});
+        let out = Capped::list("runs", &["a", "b"], &[], None, true, Some(&next), "raw-recipe");
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(value["runs"], json!(["a", "b"]));
+        assert_eq!(value["truncated"]["shown"], json!(2));
+        assert_eq!(value["truncated"]["next"]["cursor"], json!("row 2"));
+        // The block itself is inside the cap.
+        assert!(out.len() <= RESULT_CAP);
+    }
+
+    #[test]
     fn a_first_item_over_the_cap_points_at_see() {
         let big = "x".repeat(9000);
-        let out = Capped::list("runs", &[big], &[], None, Some(json!({"cursor": "c"})), "raw-recipe");
+        let next = |_: usize| json!({"cursor": "c"});
+        let out = Capped::list("runs", &[big], &[], None, false, Some(&next), "raw-recipe");
         assert!(out.len() <= RESULT_CAP);
         let value: Value = serde_json::from_str(&out).expect("valid JSON");
         assert_eq!(value["truncated"]["shown"], json!(0));
@@ -323,6 +429,58 @@ mod tests {
         assert!(out.len() <= RESULT_CAP);
         let value: Value = serde_json::from_str(&out).expect("valid JSON");
         assert_eq!(value["truncated"]["omitted"], json!(["drop", "keep"]));
+    }
+
+    #[test]
+    fn one_drop_order_spans_a_nested_object() {
+        // get_run's order: a top-level field first, then the summary's own
+        // fields, each dropped by its bare name.
+        let fields = vec![
+            ObjField::Value("source".to_string(), json!("run_history")),
+            ObjField::Object(
+                "summary".to_string(),
+                vec![
+                    ("status".to_string(), json!("ok")),
+                    ("task_plans".to_string(), json!("p".repeat(5000))),
+                    ("refute".to_string(), json!("r".repeat(4000))),
+                ],
+            ),
+            ObjField::Value("task_reviews".to_string(), json!("t".repeat(2000))),
+        ];
+        let out = Capped::object_fields(
+            fields,
+            &["task_reviews", "task_plans", "refute"],
+            "raw-recipe",
+        );
+        assert!(out.len() <= RESULT_CAP, "{} bytes", out.len());
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        // Dropping task_reviews (2 kB) leaves ~9 kB — still over — so
+        // task_plans goes too and the rest fits.
+        assert_eq!(value["truncated"]["omitted"], json!(["task_reviews", "task_plans"]));
+        assert_eq!(value["source"], json!("run_history"));
+        assert_eq!(value["summary"]["status"], json!("ok"));
+        assert_eq!(value["summary"]["refute"], json!("r".repeat(4000)));
+        assert!(value["summary"].get("task_plans").is_none());
+        assert!(value.get("task_reviews").is_none());
+    }
+
+    #[test]
+    fn a_nested_object_with_every_field_dropped_renders_empty() {
+        let fields = vec![
+            ObjField::Value("keep".to_string(), json!("k".repeat(9000))),
+            ObjField::Object(
+                "summary".to_string(),
+                vec![("a".to_string(), json!("x".repeat(100)))],
+            ),
+        ];
+        let out = Capped::object_fields(fields, &["a", "keep"], "raw-recipe");
+        assert!(out.len() <= RESULT_CAP);
+        let value: Value = serde_json::from_str(&out).expect("valid JSON");
+        // Dropping the nested `a` leaves the 9 kB `keep`, so `keep` goes too.
+        assert_eq!(value["truncated"]["omitted"], json!(["a", "keep"]));
+        let fields = vec![ObjField::Object("summary".to_string(), Vec::new())];
+        let out = Capped::object_fields(fields, &[], "raw-recipe");
+        assert_eq!(out, "{\"summary\":{}}");
     }
 
     #[test]

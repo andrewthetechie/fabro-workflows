@@ -13,6 +13,8 @@ use serde_json::Value;
 
 use crate::result::ToolError;
 
+pub mod scheduler;
+
 /// C9: each upstream call times out after 10 s. (A tool that pages also has a
 /// 60 s total deadline, which that tool enforces.)
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -112,6 +114,26 @@ impl Upstream {
         Self::finish(route, request.call())
     }
 
+    /// GET `url` with query pairs the client itself encodes (task 05: query
+    /// strings are built with the client's encoder, never with `format!`).
+    /// Same status contract as `get`.
+    pub fn get_query(
+        &self,
+        route: &str,
+        url: &str,
+        query: &[(&str, String)],
+        bearer: Option<&str>,
+    ) -> Result<(u16, String), UpstreamError> {
+        let mut request = self.agent.get(url);
+        if let Some(token) = bearer {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        for (key, value) in query {
+            request = request.query(key, value);
+        }
+        Self::finish(route, request.call())
+    }
+
     /// POST with an empty body (the scheduler's cancel and drain routes take
     /// none, F7), same contract as `get`.
     pub fn post_empty(
@@ -145,6 +167,30 @@ impl Default for Upstream {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// A serde failure as an `UpstreamError` (C9, *Upstream shape*): a missing
+/// required field names the route and the field; anything else is
+/// `InvalidJson`.
+pub fn shape_error(route: &str, error: &serde_json::Error) -> UpstreamError {
+    let message = error.to_string();
+    if let Some(rest) = message.strip_prefix("missing field `")
+        && let Some((name, _)) = rest.split_once('`')
+    {
+        return UpstreamError::new(route, UpstreamErrorKind::MissingField(name.to_string()));
+    }
+    UpstreamError::new(route, UpstreamErrorKind::InvalidJson)
+}
+
+/// A status the tool does not map (C9): `upstream_unavailable`, quoting the
+/// route's own `detail` when it sent one. The detail is the upstream's own
+/// sentence, never a URL, header or request body (C5).
+pub fn unexpected_status(route: &str, status: u16, body: &str) -> ToolError {
+    let detail = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|value| value.get("detail").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    UpstreamError::new(route, UpstreamErrorKind::Status(status, detail)).tool_error()
 }
 
 /// Parse one response body as JSON, or `InvalidJson` naming the route.
