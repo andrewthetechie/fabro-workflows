@@ -1,2 +1,4 @@
-# The Mac's cargo build dir is never an image input (C12).
+# The Mac's cargo build dir is never an image input (C12), and neither is the
+# bytecode `make check`'s smoke unittest writes beside smoke.py.
 target/
+__pycache__/

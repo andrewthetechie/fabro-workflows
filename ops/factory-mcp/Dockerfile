@@ -7,6 +7,10 @@
 # Two stages, so the runtime image is a static musl binary on `scratch`: no
 # shell, no libc, no CA bundle (the HTTP client's TLS is rustls with the
 # embedded webpki roots, C4), and nothing to log in to.
+#
+# The target is x86_64 because the fabro host is. musl-tools is native-only,
+# so a local build on an arm64 Mac needs the platform flag:
+#   docker build --platform linux/amd64 ops/factory-mcp
 
 FROM rust:1.98.1-trixie AS builder
 

@@ -41,7 +41,7 @@
 #
 # Environment:
 #   HOST=andrew@10.10.0.32   ssh target
-#   FORCE=1                  rebuild the scheduler and images even when unchanged
+#   FORCE=1                  rebuild the scheduler, factory-mcp and images even when unchanged
 #   ALLOW_DIRTY=1            deploy a checkout that is dirty or not at origin/main
 #   SKIP_IMAGES=1            leave `images` out of `all`
 #   CONFIRM=1                required by compose-up
@@ -149,7 +149,7 @@ step_compose() {
   fi
   scp -q ops/docker-compose.yaml "$HOST:fabro/docker-compose.yaml"
   COMPOSE_CHANGED=1
-  warn "docker-compose.yaml changed and is NOT applied to fabro. The scheduler step, when it runs, recreates the scheduler service from it. To apply it to fabro, which fails every in-flight run: make compose-up CONFIRM=1"
+  warn "docker-compose.yaml changed and is NOT applied to fabro. The scheduler and mcp steps, when they run, recreate their services from it. To apply it to fabro, which fails every in-flight run: make compose-up CONFIRM=1"
 }
 
 step_scheduler() {
@@ -185,7 +185,10 @@ step_mcp() {
   say "mcp: rsync ops/factory-mcp, rebuild if changed"
   remote 'test -f ~/fabro/factory-mcp.env' || die "~/fabro/factory-mcp.env is missing on the host; ops/README.md *The factory MCP server* shows how to create it"
   local changed=0 want got
-  if sync_tree ops/factory-mcp/ '~/fabro/factory-mcp/' --exclude target; then changed=1; fi
+  # __pycache__ is the bytecode `make check`'s smoke unittest writes beside
+  # smoke.py on the Mac: never an image input, and syncing or diffing it would
+  # flap the rebuild rule and verify's tree check (the SCHED_EXCLUDES lesson).
+  if sync_tree ops/factory-mcp/ '~/fabro/factory-mcp/' --exclude target --exclude __pycache__; then changed=1; fi
   want=$(tree_id ops/factory-mcp)
   got=$(stamp_get mcp)
   [ "$want" = "$got" ] || changed=1
@@ -268,7 +271,7 @@ step_verify() {
   else
     echo "    FAIL  scheduler /health"; bad=1
   fi
-  if [ -n "$(rsync -ain --delete --exclude target ops/factory-mcp/ "$HOST:~/fabro/factory-mcp/")" ]; then
+  if [ -n "$(rsync -ain --delete --exclude target --exclude __pycache__ ops/factory-mcp/ "$HOST:~/fabro/factory-mcp/")" ]; then
     echo "    DIFF  ~/fabro/factory-mcp/ tree"; bad=1
   else
     echo "    ok    ~/fabro/factory-mcp/ tree"
