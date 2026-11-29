@@ -139,6 +139,10 @@
   {
    "number": "0035",
    "title": "A host-side factory MCP server answers the operator's questions through the scheduler's API"
+  },
+  {
+   "number": "0036",
+   "title": "Box sessions end on a soft deadline, and the plan splits a Task by its test count"
   }
  ],
  "labels": [
