@@ -1,8 +1,8 @@
 # Fabro upgrade 0.362 → 0.423 (the Petri line): overview and contracts
 
 **Status: planned 2026-11-29. Nothing is built or deployed.** The host runs
-`0.362.0-nightly.0`. The operator was away while this was planned, so the decisions below are
-**proposed defaults**. Each one marked *(confirm)* waits for the operator before task 10.
+`0.362.0-nightly.0`. The operator was away while this was planned. On 2026-11-29 the operator
+answered the open questions, and the decisions below record those answers.
 
 **Read this file first.** Every task in this folder assumes the findings, contracts and rules in
 this file. If a task and this file disagree, this file is correct. Stop and report the conflict.
@@ -44,9 +44,13 @@ Docker can differ (sandbox paths, container names, environment).
 | D2 | **Push-forward**, as in `docs/fabro-upgrade/`. Runs can break for a short time. Roll back only for a fabro bug that makes 0.423 unable to run any workflow, with no fix in configuration or in this repo. |
 | D3 | **Ship every change that is valid on both versions before cutover** (tasks 02–08). Readers of fabro's API detect the shape they receive (contract C1) and work on 0.362 and 0.423. Cutover day is then a version bump plus a small set of 0.423-only commits (task 11). This is the biggest change from the last series, and its reason is the size of the API change (F12). |
 | D4 | Fabro's old run events are **not kept**. The 0.423 migration drops them, with no conversion (F15). Fabro keeps its `runs` rows. Before cutover, the scheduler must have summarized every finished run (task 10, precondition), because nothing can re-read those events afterwards. |
-| D5 *(confirm)* | **Auto-merge is switched off (`FABRO_AUTO_MERGE` kill switch) from cutover until the canary watch passes** (task 12). The last series kept it on. This time the routing engine itself changed (F1, F10), so a mis-route could reach `deliver`. |
-| D6 *(confirm)* | **Nothing is posted upstream**, as in the last series. F4 and F8 are upstream bugs, and this plan works around both in this repo. If the operator allows reports, task 12 drafts them. |
-| D7 *(confirm)* | The **ralph-v2 trial** (share 50 since 2026-11-28T02:40:58Z) and the open measurement windows (#92 hygiene read due 2026-12-08, ADR 0036 box session bounds) are **split at the cutover moment**. `ops/fabro-change-compare.py` takes the cutover time as its change moment. Runs on both engines are never pooled. The alternative is to delay cutover until those reads finish. |
+| D5 | **Auto-merge stays on** through the cutover and the canary watch, as in the last series (operator, 2026-11-29). Do not touch `FABRO_AUTO_MERGE` or the per-repository switches. The canary watch (task 12) compares each canary's route with a 0.362 run, because the routing engine changed (F1, F10). |
+| D6 | **Nothing is posted upstream** (operator, 2026-11-29). The bugs are written up for the operator's review in `upstream-bugs.md`, and nobody files them. This plan works around each one in this repo. |
+| D7 | The **ralph-v2 trial** (share 50 since 2026-11-28T02:40:58Z) and the open measurement windows (#92 hygiene read due 2026-12-08, ADR 0036 box session bounds) are **split at the cutover moment**. `ops/fabro-change-compare.py` takes the cutover time as its change moment. Runs on both engines are never pooled (operator, 2026-11-29). |
+| D10 | The scratch fabro on the host (task 01) is approved: `127.0.0.1:32290`, the Docker socket mounted, test agent stages on the `coders-a-bg` row while the background lane is idle, no GitHub token (operator, 2026-11-29). |
+| D11 | If task 01 finds no run-id source in a Docker sandbox, the five background packages enable `[run.run_branch] enabled = true, push = false` (task 04 step 6). Approved (operator, 2026-11-29). |
+| D12 | The `fabro parse` parity step of ADR 0019 D2 is **replaced** by a node and edge count check (task 07 step 3). Approved (operator, 2026-11-29). |
+| D13 | Updating the `/fabro-workflow` skill for 0.423 is **separate work**, outside this series (operator, 2026-11-29). |
 | D8 | The scheduler's background lane (`SCHEDULER_BACKGROUND`) is **off** from the cutover until the first coder canaries pass, then on again. |
 | D9 | An LLM executes every task, host steps included. Backups are taken exactly as task 09 writes them. |
 
@@ -270,7 +274,7 @@ The expected warnings on 0.423 are `attractor.unbound_input` (the deliberate unb
 | 07 | `07-ops-tooling-and-checkers.md` | repo | both | 01, 05 |
 | 08 | `08-notifications.md` | repo, notify script | both (script) | 01 (U1, U8), 04 |
 | 09 | `09-backups-and-rehearsal.md` | host | n/a | 02–08 pushed and deployed |
-| 10 | `10-cutover.md` | host | n/a | 09, operator confirms D5–D7 |
+| 10 | `10-cutover.md` | host | n/a | 09 |
 | 11 | `11-after-cutover.md` | repo | 0.423 only | 10 |
 | 12 | `12-docs-dead-ends-canary.md` | repo, host | n/a | 11 |
 | 13 | `13-adoption-backlog.md` | none (proposals) | 0.423 | 12 |

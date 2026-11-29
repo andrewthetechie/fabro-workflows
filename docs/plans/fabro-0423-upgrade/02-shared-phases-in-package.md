@@ -21,7 +21,7 @@ Other workarounds were rejected:
   and lose the `.md.j2` include structure.
 - A symlink is not followed by the scheduler's directory walk or by every packer, and git on the
   host checkouts would need `core.symlinks`.
-- Waiting for an upstream fix: upstream `main` has not moved since 0.423, and D6 posts nothing.
+- Waiting for an upstream fix: upstream `main` has not moved since 0.423, and D6 files nothing upstream.
 
 ## Read first
 

@@ -46,7 +46,7 @@ when the marker's `run=` equals the job's run. With `run=petri`, no marker match
    with `fabro-io run-id`. Keep the hook non-blocking, its `|| true` and its `exit 0`. Update
    the comment above it: the hook exists because a command node cannot see the run id, and on
    0.423 the hook context cannot either, so `fabro-io run-id` reads the sources of C2.
-6. **Run branches, only if U1 requires them.** If task 01 found no working source in a sandbox
+6. **Run branches, only if U1 requires them (approved, D11).** If task 01 found no working source in a sandbox
    with `[run.run_branch] enabled = false`, switch the five packages to `enabled = true` and
    `push = false`. The branch then carries the id. On 0.423 this adds one local checkpoint commit
    per stage (F20) and no push. Record the decision in this task's report and in

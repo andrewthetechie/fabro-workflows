@@ -34,9 +34,9 @@ only. The others link to it.
 
 - `skills/factory-ops/SKILL.md`: the raw recipes (task 07).
 - The `/fabro-workflow` skill lives outside this repository (`~/.claude/skills/fabro-workflow`).
-  Do not edit it. Write the differences that matter to this factory into
-  `docs/agents/invariants-graph.md`, and list them in the report so the operator can update the
-  skill.
+  Do not edit it. Its update is separate work (D13). Write the differences that matter to this
+  factory into `docs/agents/invariants-graph.md`, and list them in the report as input for that
+  work.
 
 ## Part D: `docs/research_improvements/04-confirmed-dead-ends.md` on 0.423
 
@@ -78,8 +78,9 @@ Watch until each item below holds, for at most seven days:
 - The scheduler's summary of each canary is `ok`. The scorecard, the calibration report and the
   `measure` endpoint show 0.423 runs.
 - The Discord notices arrived with links and enrichment.
-- Then switch auto-merge on again (D5). Wait for one auto-merge. Then set the background lane on
-  again (D8), and confirm one run of each enabled kind.
+- Auto-merge stayed on (D5). Confirm that at least one PR auto-merged on 0.423, and that its
+  merge gate read the same checks as on 0.362. Then set the background lane on again (D8), and
+  confirm one run of each enabled kind.
 
 For any failure, decide: a fix forward (record it in the overview's findings and in this report)
 or the reversal runbook (D2).
@@ -89,8 +90,8 @@ or the reversal runbook (D2).
 - `docker compose -p fabro-scratch-0423 down -v`, and remove `~/fabro-scratch-0423/`.
 - Append a dated section to `~/.fabro-deploy/docs/FABRO-DEPLOYMENT-LOG.md` on the Mac: what was
   done, the cutover moment, the cancelled runs, the canaries, the forward fixes.
-- If D6 allows it, draft the upstream reports for F4 and F11 with their minimal repros.
-  `research-evidence.md` in this folder holds the repros.
+- Update `upstream-bugs.md` with anything the canaries found that is fabro's, for the
+  operator's review. Do not file anything (D6).
 
 ## Acceptance criteria
 

@@ -2,8 +2,8 @@
 
 ## Outcome
 
-Production runs `0.423.0-nightly.0`. The scheduler dispatches again. Auto-merge is off (D5) and
-the background lane is off (D8) until task 12's canary watch passes.
+Production runs `0.423.0-nightly.0`. The scheduler dispatches again. Auto-merge stays on (D5).
+The background lane is off (D8) until task 12's canary watch passes.
 
 ## Read first
 
@@ -15,7 +15,6 @@ the background lane is off (D8) until task 12's canary watch passes.
 ## Preconditions (check them, do not assume them)
 
 - Task 09's acceptance criteria all hold.
-- The operator confirmed D5, D6 and D7. Their answers are in the overview.
 - No fabro upgrade or restart is already in progress, and no deploy runs from the other checkout.
 - **Every finished run is summarized (D4).** The scheduler's store has a `run_summary` row with
   status `ok` or `missing` for every terminal run in `run_history`. Query it. Wait for the
@@ -26,9 +25,8 @@ the background lane is off (D8) until task 12's canary watch passes.
 
 ## Steps (host: `ssh andrew@10.10.0.32`, `cd ~/fabro`)
 
-1. **Kill switches.** Set `FABRO_AUTO_MERGE` off (D5), with the command `docs/agents/deploying.md`
-   names. Set `SCHEDULER_BACKGROUND=off` (D8) in `~/fabro/.env`. Record the cutover moment in
-   UTC (D7).
+1. **The background lane.** Set `SCHEDULER_BACKGROUND=off` (D8) in `~/fabro/.env`. Leave
+   auto-merge as it is (D5). Record the cutover moment in UTC (D7).
 2. **Drain.** Stop the scheduler's dispatch (`docker compose stop scheduler`). Wait up to two
    hours for the running runs to finish. Then cancel the rest with `POST /runs/{id}/cancel`, and
    record each id with its issue. The scheduler requeues cancelled runs when it starts again

@@ -49,12 +49,12 @@ to find any file this table misses.
    on both versions.
 2. **Tests.** `ops/tests/` holds fixtures for some scripts (`test_fabro_export_runs.py`). Add a
    0.423 case from `fixtures/` for every script whose parser changes.
-3. **The parity step (ADR 0019 D2).** Two options. Record the choice in ADR 0019 as an amendment:
-   - **Recommended:** replace parity with a count check. `check-graph-invariants.py --dump` gives
+3. **The parity step (ADR 0019 D2).** Replace it (D12), and record the change in ADR 0019 as an
+   amendment:
+   - Replace parity with a count check. `check-graph-invariants.py --dump` gives
      the node and edge counts that its reader sees after imports. `check-host.sh` compares them
      with `fabro validate --json`'s `nodes` and `edges`. It is a weaker proof than statement
      parity, but it catches a reader that drops or invents nodes or edges.
-   - Retire parity. The reader's correctness then rests on its own tests in `make check`.
 4. **`check-host.sh` on 0.362.** Keep the 0.362 path until cutover. Select the path by
    `fabro --version` in the container, so one script serves both versions on cutover day.
 5. **Docs.** `docs/agents/validating.md`: C6, the new warning names and the parity decision.
