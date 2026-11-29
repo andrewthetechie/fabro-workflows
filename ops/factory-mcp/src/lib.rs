@@ -72,7 +72,7 @@ impl ServerHandler for FactoryHandler {
         };
         // C5: one line per call — tool, outcome code, result bytes, ms. Never
         // headers, bodies or upstream URLs with their query. The name is the
-        // client's raw string, so only one of the twelve is logged as sent: an
+        // client's raw string, so only one of the eleven is logged as sent: an
         // unknown one could carry a newline and forge a second log line.
         let logged = if tools::get(&name).is_some() { name.as_str() } else { "<unknown>" };
         eprintln!(

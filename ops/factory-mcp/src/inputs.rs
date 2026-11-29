@@ -109,34 +109,6 @@ pub fn is_outcome(s: &str) -> bool {
     matches!(s, "succeeded" | "failed" | "dead" | "lost")
 }
 
-/// At most 10 labels, each `^[A-Za-z0-9:._ -]{1,50}$`.
-pub fn labels_arg(args: &Map<String, Value>, name: &str) -> Result<Option<Vec<String>>, ToolError> {
-    match args.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Array(items)) => {
-            if items.len() > 10 {
-                return Err(bad(name, "at most 10 labels"));
-            }
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                let Value::String(label) = item else {
-                    return Err(bad(name, "each label must be a string"));
-                };
-                let ok = (1..=50).contains(&label.len())
-                    && label.bytes().all(|b| {
-                        matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b':' | b'.' | b'_' | b' ' | b'-')
-                    });
-                if !ok {
-                    return Err(bad(name, "each label matches ^[A-Za-z0-9:._ -]{1,50}$"));
-                }
-                out.push(label.clone());
-            }
-            Ok(Some(out))
-        }
-        Some(_) => Err(bad(name, "must be an array of strings")),
-    }
-}
-
 /// An RFC 3339 timestamp, a comma, then a `run_id`.
 pub fn is_cursor(s: &str) -> bool {
     let Some((ts, run_id)) = s.split_once(',') else {
@@ -182,11 +154,6 @@ pub fn repo_arg(args: &Map<String, Value>, name: &str) -> Result<Option<String>,
         Some(value) if is_repo(value) => Ok(Some(value.to_string())),
         Some(_) => Err(bad(name, "must be owner/name")),
     }
-}
-
-/// A required `repo`-shaped argument.
-pub fn req_repo_arg(args: &Map<String, Value>, name: &str) -> Result<String, ToolError> {
-    repo_arg(args, name)?.ok_or_else(|| bad(name, "is required"))
 }
 
 /// An optional `issue` or `pr`: an integer from 1 to 1,000,000,000.
@@ -347,18 +314,6 @@ mod tests {
         assert!(!is_outcome("ok"));
         assert!(is_section("terms"));
         assert!(!is_section("everything"));
-    }
-
-    #[test]
-    fn labels_are_bounded_in_count_and_charset() {
-        let ok = args(json!({"labels": ["agent", "precheck-ready", "a b:c.d_e-f"]}));
-        assert!(labels_arg(&ok, "labels").is_ok());
-        let too_many = args(json!({"labels": ["a","b","c","d","e","f","g","h","i","j","k"]}));
-        assert!(labels_arg(&too_many, "labels").is_err());
-        let bad_char = args(json!({"labels": ["no<good"]}));
-        assert!(labels_arg(&bad_char, "labels").is_err());
-        let not_strings = args(json!({"labels": [1]}));
-        assert!(labels_arg(&not_strings, "labels").is_err());
     }
 
     #[test]

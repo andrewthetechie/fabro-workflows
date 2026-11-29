@@ -2,18 +2,19 @@
 name: factory-ops
 description: >
   Answers operator questions about the Fabro factory — runs, the dispatch queue, the coder
-  pools, issues and the factory's vocabulary — through the factory MCP server's twelve tools,
-  and names the raw recipe for whatever a tool's 8192-byte cap cut. Use when reviewing factory
+  pools, the precheck's calibration and the factory's vocabulary — through the factory MCP
+  server's eleven tools, and names the raw recipe for whatever a tool's 8192-byte cap cut. Use when reviewing factory
   results, troubleshooting a Fabro run, or planning factory work.
 ---
 
 # Factory ops
 
 The Factory MCP server (ADR 0035, `ops/factory-mcp/`) answers questions about the factory in
-one compact result each: runs and their routing, the queue, the pools, issues, the precheck,
-the scorecard and the factory's vocabulary. Its only writes are a cancel and a drain. Reach
-for a tool first; when a result is cut, its `truncated.see` names the raw recipe below that
-reads the same data in full.
+one compact result each: runs and their routing, the queue, the pools, the precheck's
+calibration, the scorecard and the factory's vocabulary. It talks to the factory alone —
+fabro and the scheduler, never GitHub — so issues are `gh`'s (*Plan work*). Its only writes
+are a cancel and a drain. Reach for a tool first; when a result is cut, its `truncated.see`
+names the raw recipe below that reads the same data in full.
 
 ## Setup
 
@@ -70,9 +71,19 @@ those.
 ## Plan work
 
 - `get_queue` — the dispatch queue in order, each item with its Rank tier.
-- `list_issues` — one repository's issues with their labels, Held-issue state and precheck label.
-- `get_precheck` — one issue's precheck verdict with its evidence, or the calibration view.
+- `get_precheck` — the precheck's calibration view: how past verdicts matched the runs' outcomes.
 - `get_factory_map` — the vocabulary: packages and what fires them, labels, glossary terms, ADRs.
+
+Issues live on GitHub, which the server does not read. Use `gh`, GET only:
+
+```sh
+gh issue list --repo owner/repo --state open --limit 200 --json number,title,labels
+gh issue list --repo owner/repo --label agent-held --json number,title     # Held issues: agent-held
+gh issue list --repo owner/repo --label agent-remainder --json number,title #   and agent-remainder
+# One issue's precheck verdict: its newest fabro:precheck marker comment
+gh api 'repos/owner/repo/issues/<N>/comments?per_page=100' \
+  --jq '[.[] | select(.body | startswith("<!-- fabro:precheck "))] | last | .body'
+```
 
 ## Writes
 
@@ -166,24 +177,11 @@ curl -s 'http://10.10.0.32:32280/api/scorecard?days=7&format=md'   # the log-fri
 curl -s http://10.10.0.32:32280/api/scorecard/workflows > "$TMPDIR/scorecard-workflows.json"
 ```
 
-### the raw issue list recipe
-
-`gh` against the target repository, GET only:
-
-```sh
-gh api 'repos/owner/repo/issues?state=open&per_page=100' > "$TMPDIR/issues.json"
-gh issue list --repo owner/repo --state open --limit 200 --json number,title,labels \
-  > "$TMPDIR/issues.json"
-```
-
 ### the raw precheck recipe
 
-The marker comments live on the issue; the calibration rows live on the scheduler:
+The calibration rows live on the scheduler:
 
 ```sh
-gh api 'repos/owner/repo/issues/<N>/comments?per_page=100' \
-  --jq '.[] | select(.body | startswith("<!-- fabro:precheck ")) | .body' \
-  > "$TMPDIR/<N>.precheck.txt"
 curl -s http://10.10.0.32:32280/api/background/calibration > "$TMPDIR/calibration.json"
 ```
 

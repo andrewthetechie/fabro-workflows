@@ -65,6 +65,7 @@ Read with: ADR 0035, `CONTEXT.md` (**Factory MCP**, **Run history**, **Run outco
 | M8 | `get_run` for a live run reports the age of the last event from the run record. It does not report the age of the last edge. | The last edge needs a scan of every event page. `get_run_routing` does that scan. |
 | M9 | The writes default to on (O3). The AFK agents never push. A review task comes before the deploy (O1). | Operator decisions. |
 | M10 | The upstream base URLs default to the host's LAN addresses, as the scheduler's `FABRO_API_URL` does (C7). | One proven route, with no assumption about the compose network. |
+| M12 | No GitHub (task 12's review, 2026-11-29, ADR 0035 D7): `list_issues` and `get_precheck`'s per-issue form are removed, with `GITHUB_TOKEN`, so eleven tools. `get_precheck` takes no input and is the calibration view. M4's `held` rules went with `list_issues`. | The operator's call: the server talks to the factory (fabro and the scheduler) alone. Issues are `gh`'s; the skill names the commands. |
 | M11 | Task 12 writes the ADR's status, not the ADR. Its text is `docs/adr/0035-factory-mcp-server.md` and the `CONTEXT.md` entries are already in place. | They were written in the planning session. |
 
 ## Facts (checked against `main` at `fee82f6` on 2026-11-28)
@@ -194,7 +195,7 @@ New query parameters, all optional, combined with AND:
 - Every request to `/mcp` must carry `Authorization: Bearer <FACTORY_MCP_TOKEN>`, compared in
   constant time (`subtle` or equivalent). A missing or wrong token gets `401` with
   `WWW-Authenticate: Bearer` and an empty body, before rmcp sees the request.
-- An empty or unset `FACTORY_MCP_TOKEN`, `FABRO_API_TOKEN` or `GITHUB_TOKEN` fails startup with
+- An empty or unset `FACTORY_MCP_TOKEN` or `FABRO_API_TOKEN` fails startup with
   exit 2 and names the variable, but never its value.
 - `/health` needs no token and returns exactly `{"status":"ok","version":"<crate version>"}`.
 - **No token in a log or a response.** Log one line per tool call: tool, outcome code (`ok` or the
@@ -209,16 +210,17 @@ Each string input is checked before any URL is built. Path segments are also per
 | `run_id` | `^[0-9A-HJKMNP-TV-Z]{26}$` |
 | `repo` | `^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`, and the name is not `.` or `..` |
 | `issue`, `pr` | an integer from 1 to 1,000,000,000 |
-| `since`, `until`, `from`, `to` | `YYYY-MM-DD` or RFC 3339 |
+| `since`, `until` | `YYYY-MM-DD` or RFC 3339 |
+| `from`, `to` | `YYYY-MM-DD` only: the scorecard counts whole days and drops any other form to its default window (task 12's review) |
 | `workflow` | `^[a-z0-9-]{1,40}$` |
 | `outcome` | `succeeded`, `failed`, `dead` or `lost` |
-| `labels` | at most 10, each `^[A-Za-z0-9:._ -]{1,50}$` |
 | `cursor` | an RFC 3339 timestamp, a comma, then a `run_id` |
 | `pool` | one of `coder_pools` in the scheduler's `/health` (read per call) |
 | `section` | `packages`, `labels`, `terms` or `adrs` |
 | `limit`, `hours` | an integer inside the tool's stated range |
 
-A failed rule is `bad_argument` and reaches no upstream.
+A failed rule is `bad_argument` and reaches no upstream. So is an argument the tool's schema does
+not name (task 12's review: an ignored `kind=` widened `list_runs` to every outcome).
 
 ### C7. Configuration
 
@@ -229,7 +231,6 @@ All configuration comes from the environment. Secrets come from `env_file`, and 
 |---|---|---|
 | `FACTORY_MCP_TOKEN` | none (required) | `factory-mcp.env` |
 | `FABRO_API_TOKEN` | none (required) | `factory-mcp.env` |
-| `GITHUB_TOKEN` | none (required) | `factory-mcp.env` |
 | `FACTORY_MCP_PORT` | `32281` | compose |
 | `FACTORY_MCP_READONLY` | `0` | compose |
 | `FACTORY_MCP_FABRO_URL` | `http://10.10.0.32:32276/api/v1` | compose |
@@ -355,26 +356,11 @@ that leased a `pr-review` run, was removed in e193cbf, and `run_history` has no 
 - From `/api/background/calibration` it adds `calibration{matrix, counts, ready_unproductive}`.
 - A failed calibration read leaves the rest and sets `"calibration": "upstream_unavailable"`.
 
-**`list_issues`** — inputs `repo` (required), `labels?`, `state?` (`open` (default), `closed`,
-`all`), `limit?` (1–50, default 30).
-- Calls GitHub `GET /repos/{repo}/issues` and drops pull requests.
-- Each item is `{number, title (≤ 100 chars), labels, split_parent, held, precheck}`.
-  - `split_parent` is whether the issue carries `agent-split`.
-  - `held` is `"child"` (`agent-held`), `"remainder"` (`agent-remainder`) or `null`.
-  - `precheck` is its `precheck-*` label or `null`.
-- `held_count: {child, remainder}` comes from two `GET /search/issues` calls (`repo:X is:issue
-  is:open label:agent-held`, the same with `label:agent-remainder`), as `total_count`. It counts the
-  repository's open issues, not this page's.
+**`list_issues`** — removed (M12). Issues are `gh`'s.
 
-**`get_precheck`** — inputs `repo` and `issue`, or neither. One without the other is `bad_argument`.
-- With both:
-  - It pages the issue's comments and takes the newest whose body starts with
-    `<!-- fabro:precheck ` (F10).
-  - It returns `{verdict, body_hash, main, at, run, blocker?, label, evidence}`. `label` is the
-    issue's current `precheck-*` label or `null`. `evidence` is the comment body after the marker
-    line, cut to fit.
-  - No such comment: `not_found`.
-- With neither, it calls `/api/background/calibration` and returns `{matrix, counts, verdicts,
+**`get_precheck`** — no inputs (M12; the per-issue form, which read the issue's `fabro:precheck`
+comment from GitHub, is removed).
+- It calls `/api/background/calibration` and returns `{matrix, counts, verdicts,
   ready_unproductive, rows}`, with `rows` newest first, cut by the cap. `see` points to the raw recipe.
 
 **`cancel_run`** — input `run_id`.
@@ -460,7 +446,7 @@ that leased a `pr-review` run, was removed in e193cbf, and `run_history` has no 
   1. It checks that `/health` is `ok`.
   2. It checks that `/mcp` with no token is `401`.
   3. With the token it runs the MCP `initialize`, `notifications/initialized`, `tools/list`
-     (expecting the 12 names) and `tools/call get_factory_map` with no arguments.
+     (expecting the 11 names, M12) and `tools/call get_factory_map` with no arguments.
   4. It exits 0 only when every step passes, and it never prints the token.
 - **`ops/check-host.sh`** gains one step that runs
   `smoke.py http://10.10.0.32:32281 ~/.fabro-deploy/factory-mcp.token`. A missing token file is a
@@ -468,7 +454,8 @@ that leased a `pr-review` run, was removed in e193cbf, and `run_history` has no 
 
 ### C13. Fixtures and recording
 
-- Fixtures live in `ops/factory-mcp/tests/fixtures/{scheduler,fabro,github}/<route>-<case>.json`.
+- Fixtures live in `ops/factory-mcp/tests/fixtures/{scheduler,fabro}/<route>-<case>.json` (the
+  `github/` set went with M12).
   Each is one real response shape, trimmed to 1–3 array items.
 - **Anonymized** (O2):
   - Repositories become `owner/repo-a`, `owner/repo-b` and so on.

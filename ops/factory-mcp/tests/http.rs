@@ -1,5 +1,5 @@
 //! Task 02 step 8: integration tests over HTTP against the real router on
-//! 127.0.0.1:0 — auth (C5), `/health`, the twelve tools, one `bad_argument` per
+//! 127.0.0.1:0 — auth (C5), `/health`, the eleven tools, one `bad_argument` per
 //! C6 rule through `tools/call`, the `healthcheck` subcommand's probe (C4) and
 //! the no-token-in-logs rule (C5).
 
@@ -13,12 +13,11 @@ use serde_json::{Value, json};
 
 const TOKEN: &str = "test-token-0123456789abcdef";
 const FABRO_TOKEN: &str = "test-fabro-token";
-const GITHUB_TOKEN: &str = "test-github-token";
 
 /// A valid run_id (26 Crockford base32 characters).
 const RUN_ID: &str = "0123456789ABCDEFGHJKMNPQTV";
 
-const TOOLS: [&str; 12] = [
+const TOOLS: [&str; 11] = [
     "get_factory_map",
     "list_runs",
     "get_run",
@@ -27,7 +26,6 @@ const TOOLS: [&str; 12] = [
     "get_queue",
     "get_pools",
     "get_scheduler",
-    "list_issues",
     "get_precheck",
     "cancel_run",
     "set_pool_drain",
@@ -37,7 +35,6 @@ fn test_config() -> Config {
     Config {
         token: TOKEN.to_string(),
         fabro_token: FABRO_TOKEN.to_string(),
-        github_token: GITHUB_TOKEN.to_string(),
         port: 0,
         read_only: false,
         fabro_url: "http://127.0.0.1:1/api/v1".to_string(),
@@ -246,7 +243,7 @@ fn every_other_path_is_404() {
 }
 
 #[test]
-fn tools_list_is_exactly_the_twelve_names() {
+fn tools_list_is_exactly_the_eleven_names() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
@@ -281,11 +278,11 @@ fn one_bad_argument_per_input_rule() {
         ("get_run", json!({"run_id": format!("{RUN_ID}x")}), "run_id"),
         ("cancel_run", json!({"run_id": "0123456789ABCDEFGHJKMNPQTI"}), "run_id"),
         // C6 repo
-        ("list_issues", json!({"repo": "no-slash"}), "repo"),
-        ("list_issues", json!({"repo": "owner/.."}), "repo"),
-        ("list_issues", json!({}), "repo"),
+        ("list_runs", json!({"since": since, "repo": "no-slash"}), "repo"),
+        ("list_runs", json!({"since": since, "repo": "owner/.."}), "repo"),
+        ("get_scorecard", json!({"repo": "owner/.."}), "repo"),
         // C6 issue, pr
-        ("get_precheck", json!({"repo": "owner/repo-a", "issue": 0}), "issue"),
+        ("list_runs", json!({"since": since, "issue": 0}), "issue"),
         ("list_runs", json!({"since": since, "pr": 1000000001_i64}), "pr"),
         ("list_runs", json!({"since": since, "issue": "12"}), "issue"),
         // C6 since, until, from, to
@@ -297,14 +294,6 @@ fn one_bad_argument_per_input_rule() {
         ("list_runs", json!({"since": since, "workflow": "Backlog!"}), "workflow"),
         // C6 outcome
         ("list_runs", json!({"since": since, "outcome": "ok"}), "outcome"),
-        // C6 labels
-        ("list_issues", json!({"repo": "owner/repo-a", "labels": ["no<good"]}), "labels"),
-        (
-            "list_issues",
-            json!({"repo": "owner/repo-a",
-                   "labels": ["a","b","c","d","e","f","g","h","i","j","k"]}),
-            "labels",
-        ),
         // C6 cursor
         ("list_runs", json!({"since": since, "cursor": "yesterday"}), "cursor"),
         // C6 pool
@@ -318,10 +307,10 @@ fn one_bad_argument_per_input_rule() {
         ("get_pools", json!({"hours": 169}), "hours"),
         // C10 cross-field rules
         ("get_factory_map", json!({"term": "Run"}), "term"),
-        ("get_precheck", json!({"repo": "owner/repo-a"}), "repo"),
-        ("get_precheck", json!({"issue": 5}), "repo"),
+        // An argument the schema does not name (task 12's review)
+        ("get_precheck", json!({"repo": "owner/repo-a", "issue": 5}), "no arguments"),
+        ("list_runs", json!({"since": since, "kind": "failed"}), "outcome"),
         ("get_scorecard", json!({"repo": "owner/repo-a", "by_workflow": true}), "by_workflow"),
-        ("list_issues", json!({"repo": "owner/repo-a", "state": "merged"}), "state"),
     ];
     for (tool, arguments, names) in cases {
         let result = mcp.call(tool, arguments.clone());
@@ -369,11 +358,7 @@ fn get_factory_map_answers_over_http() {
 /// scheduler tools (task 07) answer the same way, each naming its first
 /// route, as does `get_precheck`'s calibration form (task 08) and the two
 /// writes (task 09): `cancel_run` names the pool lookup, `set_pool_drain`
-/// the membership read of `/health`. The GitHub-backed calls (`list_issues`,
-/// `get_precheck` with a repo) are not router-tested: GitHub's base URL is a
-/// constant, not configuration (C7), so a router call would leave the
-/// loopback — their behaviour is pinned by the tools' unit tests against
-/// stub clients.
+/// the membership read of `/health`.
 #[test]
 fn the_built_tools_are_wired_to_their_upstreams() {
     let base = spawn_server();
@@ -455,7 +440,6 @@ fn the_healthcheck_subcommand_exits_zero_only_on_a_live_server() {
             .env("FACTORY_MCP_PORT", port.to_string())
             .env_remove("FACTORY_MCP_TOKEN")
             .env_remove("FABRO_API_TOKEN")
-            .env_remove("GITHUB_TOKEN")
             .status()
             .expect("run factory-mcp healthcheck")
     };
@@ -475,15 +459,23 @@ fn no_log_line_contains_a_token() {
     let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = probe.local_addr().expect("addr").port();
     drop(probe);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_factory-mcp"))
+    // The upstreams are a dead loopback port, never the defaults: those are the
+    // live host's LAN addresses (M10), and a test that reaches them passes or
+    // fails on what the factory is doing today.
+    let child = Command::new(env!("CARGO_BIN_EXE_factory-mcp"))
         .arg("serve")
         .env("FACTORY_MCP_TOKEN", TOKEN)
         .env("FABRO_API_TOKEN", FABRO_TOKEN)
-        .env("GITHUB_TOKEN", GITHUB_TOKEN)
         .env("FACTORY_MCP_PORT", port.to_string())
+        .env("FACTORY_MCP_FABRO_URL", "http://127.0.0.1:1/api/v1")
+        .env("FACTORY_MCP_SCHEDULER_URL", "http://127.0.0.1:1")
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn factory-mcp serve");
+    // Killed on every exit, a failed assertion's too: an orphaned server holds
+    // the test runner's output open and `cargo test` never returns.
+    let mut child = KillOnDrop(child);
     let deadline = Instant::now() + Duration::from_secs(10);
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(Instant::now() < deadline, "the server did not start");
@@ -498,18 +490,29 @@ fn no_log_line_contains_a_token() {
     let mut wrong = Mcp::new(&base, Some("a-wrong-token-sent-by-a-client"));
     let reply = wrong.post(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
     assert_eq!(reply.status, 401);
-    child.kill().expect("kill");
+    child.0.kill().expect("kill");
     let mut stderr = String::new();
     child
+        .0
         .stderr
         .take()
         .expect("stderr")
         .read_to_string(&mut stderr)
         .expect("read stderr");
-    let _ = child.wait();
+    let _ = child.0.wait();
     assert!(stderr.contains("tool=get_queue"), "the call was logged: {stderr}");
     assert!(stderr.contains("outcome=upstream_unavailable"), "{stderr}");
-    for secret in [TOKEN, FABRO_TOKEN, GITHUB_TOKEN, "a-wrong-token-sent-by-a-client"] {
+    for secret in [TOKEN, FABRO_TOKEN, "a-wrong-token-sent-by-a-client"] {
         assert!(!stderr.contains(secret), "a log line contains a token: {stderr}");
+    }
+}
+
+/// A child process killed when the guard drops.
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }

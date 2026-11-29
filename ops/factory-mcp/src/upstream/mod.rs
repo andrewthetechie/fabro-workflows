@@ -15,7 +15,6 @@ use serde_json::Value;
 use crate::result::ToolError;
 
 pub mod fabro;
-pub mod github;
 pub mod scheduler;
 
 /// Deserialize a required-but-nullable field. The `deserialize_with` (with no

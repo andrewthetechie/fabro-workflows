@@ -528,7 +528,7 @@
   {
    "name": "Factory MCP",
    "retired": false,
-   "text": "`ops/factory-mcp/`, a service in the `~/fabro` compose project that answers an operator's\nagent questions about the factory (runs, the queue, the pools, issues, the vocabulary) in\none compact tool result each, over HTTP with a bearer token. It reads the fabro API, the\n**Scheduler**'s API and GitHub, and its only writes are a cancel and a **Drain**. Not\n`fabro-io`, the in-sandbox Stage I/O MCP server (ADR 0016). See ADR 0035.\n_Avoid_: the MCP (ambiguous), ops server, factory API"
+   "text": "`ops/factory-mcp/`, a service in the `~/fabro` compose project that answers an operator's\nagent questions about the factory (runs, the queue, the pools, the precheck's calibration,\nthe vocabulary) in one compact tool result each, over HTTP with a bearer token. It reads the\nfabro API and the **Scheduler**'s API, never GitHub, and its only writes are a cancel and a\n**Drain**. Not\n`fabro-io`, the in-sandbox Stage I/O MCP server (ADR 0016). See ADR 0035.\n_Avoid_: the MCP (ambiguous), ops server, factory API"
   },
   {
    "name": "Failure class",

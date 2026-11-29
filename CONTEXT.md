@@ -157,9 +157,10 @@ _Avoid_: dispatcher, orchestrator, queue manager
 
 **Factory MCP**:
 `ops/factory-mcp/`, a service in the `~/fabro` compose project that answers an operator's
-agent questions about the factory (runs, the queue, the pools, issues, the vocabulary) in
-one compact tool result each, over HTTP with a bearer token. It reads the fabro API, the
-**Scheduler**'s API and GitHub, and its only writes are a cancel and a **Drain**. Not
+agent questions about the factory (runs, the queue, the pools, the precheck's calibration,
+the vocabulary) in one compact tool result each, over HTTP with a bearer token. It reads the
+fabro API and the **Scheduler**'s API, never GitHub, and its only writes are a cancel and a
+**Drain**. Not
 `fabro-io`, the in-sandbox Stage I/O MCP server (ADR 0016). See ADR 0035.
 _Avoid_: the MCP (ambiguous), ops server, factory API
 

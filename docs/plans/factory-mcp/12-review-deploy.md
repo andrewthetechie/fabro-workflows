@@ -31,9 +31,8 @@ The scheduler change is additive and the server depends on it, so it ships first
 
 ## 3. Group B: the server
 
-1. **Secrets, before the push.** The operator creates the GitHub fine-grained token: read-only
-   Issues, Pull requests and Metadata on the six repositories in `repos.toml`.
-2. Then create `~/fabro/factory-mcp.env` with one `umask 077` command, as `ops/README.md` *The
+1. **Secrets, before the push.** No GitHub token (M12): the server holds two secrets.
+2. Create `~/fabro/factory-mcp.env` with one `umask 077` command, as `ops/README.md` *The
    factory MCP server* says.
 3. Write the same `FACTORY_MCP_TOKEN` to `~/.fabro-deploy/factory-mcp.token` on the Mac, mode 600.
 4. Push the rest: `git push origin main`.
@@ -54,8 +53,7 @@ Register the server (the skill's Setup) and call each tool once from a fresh ses
 - `get_queue`, where every item has a tier
 - `get_pools`
 - `get_scheduler`
-- `list_issues` on one repository
-- `get_precheck`, in both forms
+- `get_precheck` (the calibration view; M12 removed `list_issues` and the per-issue form)
 - `set_pool_drain(pool=<an already drained pool>, drained=true)` returning `drained: true`, with
   `/api/pools` unchanged (O4)
 - `cancel_run` on a finished run id → `not_found` (O4)
@@ -66,6 +64,7 @@ Record each result's byte size. Any over 8192 is a failure.
 
 - ADR 0035: `**Status:** accepted (<date>)`, with one line naming the verification.
 - `docs/README.md`'s row says **Live**, with the deploy time.
-- Comment on #95: the `held` definition (O10) that the scheduler page should share.
+- ~~Comment on #95: the `held` definition (O10) that the scheduler page should share.~~ Dropped with
+  `list_issues` (M12): the server reports no Held issues, so there is no definition to share.
 - Comment on #83 with the deploy hash and the verification. Close it.
 - Append a dated section to `~/.fabro-deploy/docs/FABRO-DEPLOYMENT-LOG.md`.

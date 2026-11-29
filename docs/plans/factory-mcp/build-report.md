@@ -176,3 +176,25 @@ the live `healthy` state is the deploy's.
 The smoke step exists (`ops/check-host.sh`, `ops/factory-mcp/smoke.py`) and currently
 FAILs by design on the missing `~/.fabro-deploy/factory-mcp.token`; it goes green with
 the deploy and the token file.
+
+## Task 12's review (2026-11-29)
+
+The review changed what some criteria above now point at. They are not re-judged here.
+
+- **No GitHub (M12, ADR 0035 D7).** The operator removed `list_issues` and `get_precheck`'s per-issue
+  form, with `GITHUB_TOKEN` and `upstream/github.rs`: the server talks to fabro and the scheduler
+  alone. **Criterion 12 is withdrawn**. Criterion 7 is now eleven tools
+  (`tools_list_is_exactly_the_eleven_names`). Criterion 4 now covers two secrets.
+- **Live-only faults fixed**:
+  - ureq's 10 MB body default against 7.9 MB fabro event pages
+  - unknown arguments that were silently ignored
+  - the scorecard's timestamp `from`/`to`, which the scheduler widened to its default window
+  - the routing byte cut, which dropped the newest edges
+  - an unparsed `summary.path`, which failed `get_run`
+  - the raw tool name in the log line
+
+  Each has a test. `docs/agents/invariants-mcp.md` carries the rules.
+- **`no_log_line_contains_a_token` reached the live host.** Its child server ran with the default
+  upstream URLs (the LAN addresses, M10), so it passed only while the live `/api/queue` lacked
+  `rank_tier`. After Group A's deploy it failed, and the orphaned child hung `cargo test`. The
+  child now gets dead loopback URLs and is killed on drop.

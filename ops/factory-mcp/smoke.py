@@ -6,7 +6,7 @@
 1. `/health` answers 200 with `status == "ok"` (no token needed, C5).
 2. `/mcp` with no token answers 401.
 3. With the token: the MCP `initialize`, `notifications/initialized`,
-   `tools/list` (expecting the twelve tool names) and `tools/call
+   `tools/list` (expecting the eleven tool names) and `tools/call
    get_factory_map` with no arguments.
 
 It speaks streamable HTTP: JSON-RPC POSTs to `/mcp` with `Accept:
@@ -27,7 +27,7 @@ import urllib.request
 
 PROTOCOL_VERSION = "2025-06-18"
 
-# C10's twelve tools. `tools/list` must answer exactly these names.
+# C10's eleven tools. `tools/list` must answer exactly these names.
 TOOLS = {
     "get_factory_map",
     "list_runs",
@@ -37,7 +37,6 @@ TOOLS = {
     "get_queue",
     "get_pools",
     "get_scheduler",
-    "list_issues",
     "get_precheck",
     "cancel_run",
     "set_pool_drain",
@@ -178,7 +177,7 @@ def _step_authenticated(base, token):
     if names != TOOLS:
         missing = sorted(TOOLS - names)
         extra = sorted(name for name in names - TOOLS if name)
-        raise SmokeError(f"tools/list: expected the twelve tools (missing {missing}, extra {extra})")
+        raise SmokeError(f"tools/list: expected the eleven tools (missing {missing}, extra {extra})")
     reply = mcp.rpc("tools/call", {"name": "get_factory_map", "arguments": {}})
     result = reply.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("content"), list):
@@ -204,7 +203,7 @@ def main(argv):
     steps = [
         ("ok    /health answers status ok", "/health", lambda: _step_health(base)),
         ("ok    /mcp with no token is 401", "/mcp auth", lambda: _step_unauthenticated(base)),
-        ("ok    initialize, tools/list (12 tools), tools/call get_factory_map",
+        ("ok    initialize, tools/list (11 tools), tools/call get_factory_map",
          "the MCP handshake", lambda: _step_authenticated(base, token)),
     ]
     for label, name, step in steps:

@@ -63,5 +63,23 @@ The tools use the glossary's words where the scheduler's API uses its storage na
 **Run outcome** is `outcome` (the scheduler's `kind`, a word the background lane already uses for
 job types). A **Queue item**'s **Rank tier** is one of `override`, `priority_label`, `past_ceiling`
 or `repo_priority`, and the scheduler publishes it so that no client derives it. `get_pools`
-reports pools grouped by their **Box**. `held` means a **Held issue**, which is either
-`agent-held` or `agent-remainder`.
+reports pools grouped by their **Box**.
+
+## D7. The factory alone: no GitHub
+
+The server talks to fabro and the scheduler, and to nothing else. It holds no GitHub token. The
+operator decided this on 2026-11-29, in task 12's review, after the build had shipped two GitHub
+reads: `list_issues` (one repository's issues, with the **Held issue** counts from GitHub's
+search) and `get_precheck`'s per-issue form (the verdict, read from the issue's
+`fabro:precheck` marker comment). Both were removed before the first deploy. `get_precheck` keeps
+its calibration view, which the scheduler serves.
+
+Issues are GitHub's, and `gh` answers them from the operator's machine with the operator's own
+credential. The `factory-ops` skill names the commands. The queue's view of issues stays, through
+`get_queue`.
+
+Rejected: a fine-grained read-only GitHub token in `factory-mcp.env`. It is a third upstream and a
+third secret for questions `gh` already answers, and it makes the server a GitHub client rather
+than the factory's own window. Deferred: scheduler routes over its issue cache and the precheck
+marker it parses. They would bring issue views back without GitHub, narrowed to the factory's
+view (open `agent` issues). That is a separate change if the need shows.

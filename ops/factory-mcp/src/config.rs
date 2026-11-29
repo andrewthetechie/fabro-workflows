@@ -15,8 +15,6 @@ pub struct Config {
     pub token: String,
     /// `FABRO_API_TOKEN`: the fabro server's API token.
     pub fabro_token: String,
-    /// `GITHUB_TOKEN`: the GitHub token `list_issues` and `get_precheck` use.
-    pub github_token: String,
     /// `FACTORY_MCP_PORT` (default 32281): the one port, `/mcp` and `/health` (C4).
     pub port: u16,
     /// `FACTORY_MCP_READONLY` (default `0`): when true the two writes answer
@@ -62,7 +60,6 @@ impl Config {
         Ok(Config {
             token: secret("FACTORY_MCP_TOKEN")?,
             fabro_token: secret("FABRO_API_TOKEN")?,
-            github_token: secret("GITHUB_TOKEN")?,
             port,
             read_only,
             fabro_url: plain("FACTORY_MCP_FABRO_URL")
@@ -78,7 +75,6 @@ impl fmt::Debug for Config {
         f.debug_struct("Config")
             .field("token", &"<redacted>")
             .field("fabro_token", &"<redacted>")
-            .field("github_token", &"<redacted>")
             .field("port", &self.port)
             .field("read_only", &self.read_only)
             .field("fabro_url", &self.fabro_url)
@@ -102,7 +98,6 @@ mod tests {
     const SECRETS: &[(&str, &str)] = &[
         ("FACTORY_MCP_TOKEN", "the-mcp-token"),
         ("FABRO_API_TOKEN", "the-fabro-token"),
-        ("GITHUB_TOKEN", "the-github-token"),
     ];
 
     #[test]
@@ -116,7 +111,7 @@ mod tests {
 
     #[test]
     fn each_missing_secret_is_named_never_valued() {
-        for missing in ["FACTORY_MCP_TOKEN", "FABRO_API_TOKEN", "GITHUB_TOKEN"] {
+        for missing in ["FACTORY_MCP_TOKEN", "FABRO_API_TOKEN"] {
             let pairs: Vec<(&str, &str)> =
                 SECRETS.iter().copied().filter(|(k, _)| *k != missing).collect();
             let error = Config::from_lookup(lookup(&pairs)).expect_err("must fail");

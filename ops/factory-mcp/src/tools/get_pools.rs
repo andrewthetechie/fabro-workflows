@@ -316,7 +316,6 @@ mod tests {
         let config = Config {
             token: "t".to_string(),
             fabro_token: "f".to_string(),
-            github_token: "g".to_string(),
             port: 0,
             read_only: false,
             fabro_url: "http://127.0.0.1:1/api/v1".to_string(),
