@@ -351,6 +351,17 @@ mod tests {
         ) -> Result<(u16, String), UpstreamError> {
             unreachable!("get_run never calls /api/scorecard/workflows")
         }
+        fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never POSTs")
+        }
+
+        fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never POSTs")
+        }
+
+        fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never POSTs")
+        }
     }
 
     /// The fabro stub: canned answers for the run record and the stage list.

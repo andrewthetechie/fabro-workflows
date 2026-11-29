@@ -217,6 +217,17 @@ mod tests {
         ) -> Result<(u16, String), UpstreamError> {
             unreachable!("get_pools never calls {ROUTE_SCORECARD_WORKFLOWS}")
         }
+        fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_pools never POSTs")
+        }
+
+        fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_pools never POSTs")
+        }
+
+        fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_pools never POSTs")
+        }
     }
 
     fn call_ok(stub: &Stub, hours: u32) -> Value {

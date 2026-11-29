@@ -304,6 +304,18 @@ mod tests {
             unreachable!("get_scorecard never calls {ROUTE_POOLS}")
         }
 
+        fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_scorecard never POSTs")
+        }
+
+        fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_scorecard never POSTs")
+        }
+
+        fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_scorecard never POSTs")
+        }
+
         fn box_health(&self, _: u32) -> Result<(u16, String), UpstreamError> {
             unreachable!("get_scorecard never calls {ROUTE_BOX_HEALTH}")
         }

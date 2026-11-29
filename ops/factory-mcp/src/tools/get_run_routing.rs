@@ -306,6 +306,17 @@ mod tests {
         ) -> Result<(u16, String), UpstreamError> {
             unreachable!("get_run_routing never calls /api/scorecard/workflows")
         }
+        fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never POSTs")
+        }
+
+        fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never POSTs")
+        }
+
+        fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never POSTs")
+        }
     }
 
     fn args(value: Value) -> Map<String, Value> {

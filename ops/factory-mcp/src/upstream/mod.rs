@@ -226,14 +226,19 @@ pub fn shape_error(route: &str, error: &serde_json::Error) -> UpstreamError {
     UpstreamError::new(route, UpstreamErrorKind::InvalidJson)
 }
 
-/// A status the tool does not map (C9): `upstream_unavailable`, quoting the
-/// route's own `detail` when it sent one. The detail is the upstream's own
+/// The `detail` string of a JSON error body (FastAPI's `HTTPException`
+/// shape), when the body carries one. The detail is the upstream's own
 /// sentence, never a URL, header or request body (C5).
-pub fn unexpected_status(route: &str, status: u16, body: &str) -> ToolError {
-    let detail = serde_json::from_str::<Value>(body)
+pub fn detail_of(body: &str) -> Option<String> {
+    serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|value| value.get("detail").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_default();
+}
+
+/// A status the tool does not map (C9): `upstream_unavailable`, quoting the
+/// route's own `detail` when it sent one.
+pub fn unexpected_status(route: &str, status: u16, body: &str) -> ToolError {
+    let detail = detail_of(body).unwrap_or_default();
     UpstreamError::new(route, UpstreamErrorKind::Status(status, detail)).tool_error()
 }
 

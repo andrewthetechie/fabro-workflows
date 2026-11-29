@@ -1,11 +1,9 @@
-//! The twelve tools of C10, one file each. `get_factory_map` (task 04),
-//! `list_runs`, `get_run` (tasks 05 and 06), `get_run_routing` (task 06),
-//! the four scheduler tools `get_queue`, `get_pools`, `get_scheduler` and
-//! `get_scorecard` (task 07) and the two GitHub tools `list_issues` and
-//! `get_precheck` (task 08) are built; the rest validate their inputs (C6)
-//! before anything else and then answer the not-built placeholder,
-//! `upstream_unavailable` (C9), until their numbered task of
-//! `docs/plans/factory-mcp` fills the body into this frame.
+//! The twelve tools of C10, one file each, all built: `get_factory_map`
+//! (task 04), `list_runs` and `get_run` (tasks 05 and 06), `get_run_routing`
+//! (task 06), the four scheduler tools `get_queue`, `get_pools`,
+//! `get_scheduler` and `get_scorecard` (task 07), the two GitHub tools
+//! `list_issues` and `get_precheck` (task 08) and the two writes
+//! `cancel_run` and `set_pool_drain` (task 09).
 
 pub mod cancel_run;
 pub mod get_factory_map;
@@ -80,9 +78,12 @@ pub async fn call(
     }
 }
 
-/// The placeholder every stub answers once its inputs validate (task 02's goal).
-pub(crate) fn not_built(tool: &str, task: &str) -> ToolError {
-    ToolError::upstream_unavailable(format!(
-        "{tool} is not built yet; it lands in {task} of docs/plans/factory-mcp"
+/// The C9 `read_only` answer of the two write tools when `FACTORY_MCP_READONLY=1`
+/// (C7; C10 step 1 of each write): it names the fix, and each write returns it
+/// before any upstream request.
+pub(crate) fn read_only(tool: &str) -> ToolError {
+    ToolError::read_only(format!(
+        "the server is read-only (FACTORY_MCP_READONLY=1); set FACTORY_MCP_READONLY=0 \
+         and recreate the container to allow {tool}"
     ))
 }

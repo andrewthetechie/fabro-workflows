@@ -1,7 +1,7 @@
 //! Task 02 step 8: integration tests over HTTP against the real router on
 //! 127.0.0.1:0 — auth (C5), `/health`, the twelve tools, one `bad_argument` per
-//! C6 rule through `tools/call`, the stub placeholder (C9), the `healthcheck`
-//! subcommand's probe (C4) and the no-token-in-logs rule (C5).
+//! C6 rule through `tools/call`, the `healthcheck` subcommand's probe (C4) and
+//! the no-token-in-logs rule (C5).
 
 use std::io::Read;
 use std::net::TcpStream;
@@ -325,36 +325,6 @@ fn one_bad_argument_per_input_rule() {
     }
 }
 
-/// Step 5: every not-yet-built tool, called through the rmcp router with
-/// valid inputs, answers `is_error: true` with the C9 placeholder code
-/// (`get_factory_map` (task 04), `list_runs` and `get_run` (tasks 05 and 06),
-/// `get_run_routing` (task 06), the four scheduler tools (task 07) and the
-/// two GitHub tools (task 08) are built and have their own tests).
-#[test]
-fn every_stub_answers_the_not_built_placeholder() {
-    let base = spawn_server();
-    let mut mcp = Mcp::new(&base, Some(TOKEN));
-    mcp.initialize();
-    let calls: Vec<(&str, Value)> = vec![
-        ("cancel_run", json!({"run_id": RUN_ID})),
-        ("set_pool_drain", json!({"pool": "coders-a", "drained": true})),
-    ];
-    for (tool, arguments) in calls {
-        let result = mcp.call(tool, arguments.clone());
-        let code = error_code(&result);
-        assert!(
-            matches!(
-                code.as_str(),
-                "not_found" | "bad_argument" | "conflict" | "upstream_unavailable" | "read_only"
-            ),
-            "{tool}: a C9 code, got {code}"
-        );
-        assert_eq!(code, "upstream_unavailable", "{tool} {arguments}: the placeholder");
-        let text = result["content"][0]["text"].as_str().expect("text");
-        assert!(text.contains("not built yet"), "{tool}: {text}");
-    }
-}
-
 /// get_factory_map (task 04) through the rmcp router: a real result, never
 /// the placeholder, for the section list and one term in full.
 #[test]
@@ -391,11 +361,13 @@ fn get_factory_map_answers_over_http() {
 /// scheduler failure is a transport one, so C9's degradation hands it to
 /// fabro — which is down too, and is the route the error names. The four
 /// scheduler tools (task 07) answer the same way, each naming its first
-/// route, and so does `get_precheck`'s calibration form (task 08). The
-/// GitHub-backed calls (`list_issues`, `get_precheck` with a repo) are not
-/// router-tested: GitHub's base URL is a constant, not configuration (C7),
-/// so a router call would leave the loopback — their behaviour is pinned by
-/// the tools' unit tests against stub clients.
+/// route, as does `get_precheck`'s calibration form (task 08) and the two
+/// writes (task 09): `cancel_run` names the pool lookup, `set_pool_drain`
+/// the membership read of `/health`. The GitHub-backed calls (`list_issues`,
+/// `get_precheck` with a repo) are not router-tested: GitHub's base URL is a
+/// constant, not configuration (C7), so a router call would leave the
+/// loopback — their behaviour is pinned by the tools' unit tests against
+/// stub clients.
 #[test]
 fn the_built_tools_are_wired_to_their_upstreams() {
     let base = spawn_server();
@@ -415,6 +387,8 @@ fn the_built_tools_are_wired_to_their_upstreams() {
             "GET /api/scorecard/workflows",
         ),
         ("get_precheck", json!({}), "GET /api/background/calibration"),
+        ("cancel_run", json!({"run_id": RUN_ID}), "GET /api/pools"),
+        ("set_pool_drain", json!({"pool": "coders-a", "drained": true}), "GET /health"),
     ] {
         let result = mcp.call(tool, arguments.clone());
         let text = result["content"][0]["text"].as_str().expect("text");

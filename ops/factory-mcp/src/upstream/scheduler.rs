@@ -1,7 +1,8 @@
-//! The scheduler client (tasks 05 and 07): typed structs for the C1
+//! The scheduler client (tasks 05, 07 and 09): typed structs for the C1
 //! `/api/history` row, the C2 `/api/history/{run_id}` body, the `/api/queue`
 //! item, the `/api/pools` row, the `/health` document and the calibration
-//! summary, and the GETs that read them.
+//! summary, the GETs that read them, and the three pool POSTs (F7) the two
+//! write tools call.
 //!
 //! Every field a tool reads is a required key — a missing one is
 //! `upstream_unavailable` naming the route and the field (C9) — while a `null`
@@ -27,6 +28,9 @@ pub const ROUTE_HEALTH: &str = "GET /health";
 pub const ROUTE_CALIBRATION: &str = "GET /api/background/calibration";
 pub const ROUTE_SCORECARD: &str = "GET /api/scorecard";
 pub const ROUTE_SCORECARD_WORKFLOWS: &str = "GET /api/scorecard/workflows";
+pub const ROUTE_POOL_CANCEL: &str = "POST /api/pools/{pool}/cancel";
+pub const ROUTE_POOL_DRAIN: &str = "POST /api/pools/{pool}/drain";
+pub const ROUTE_POOL_UNDRAIN: &str = "POST /api/pools/{pool}/undrain";
 
 /// One `/api/history` row (C1, F1). Serialized back in this field order, which
 /// is C10's `list_runs` row order; `kind` is renamed to `outcome` (O9) and
@@ -266,8 +270,34 @@ pub fn parse_scorecard(route: &str, body: &str) -> Result<Value, UpstreamError> 
     parse_json(route, body)
 }
 
-/// The scheduler routes these tools read, as a trait so a test's stub can
-/// serve the fixture files — no test reaches the network.
+/// The 200 body of `POST /api/pools/{pool}/cancel` (F7). `cancel_run`
+/// compares the id with the one it asked for (C10 step 4).
+#[derive(Clone, Debug, Deserialize)]
+pub struct CancelAnswer {
+    pub cancelled_run_id: String,
+}
+
+/// One cancel 200 body, or the C9 shape error.
+pub fn parse_cancel_answer(body: &str) -> Result<CancelAnswer, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(ROUTE_POOL_CANCEL, &error))
+}
+
+/// The 200 body of the drain and undrain routes (F7). `set_pool_drain`
+/// publishes this value, never the one the request asked for (C10).
+#[derive(Clone, Debug, Deserialize)]
+pub struct DrainAnswer {
+    pub drained: bool,
+}
+
+/// One drain or undrain 200 body, or the C9 shape error naming `route`.
+pub fn parse_drain_answer(route: &str, body: &str) -> Result<DrainAnswer, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(route, &error))
+}
+
+/// The scheduler routes these tools use — the reads, and the three pool
+/// POSTs of F7 that `cancel_run` and `set_pool_drain` are the only callers
+/// of — as a trait so a test's stub can serve the fixture files and count
+/// what it was asked: no test reaches the network.
 pub trait SchedulerApi {
     /// GET `/api/history` with the C1 filters as (name, value) pairs.
     fn history(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
@@ -287,6 +317,13 @@ pub trait SchedulerApi {
     fn scorecard(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
     /// GET `/api/scorecard/workflows` with the window filters.
     fn scorecard_workflows(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
+    /// POST `/api/pools/{pool}/cancel` (F7): ask the scheduler to cancel the
+    /// run holding the pool's lease. Never fabro's own cancel (C10).
+    fn cancel(&self, pool: &str) -> Result<(u16, String), UpstreamError>;
+    /// POST `/api/pools/{pool}/drain` (F7).
+    fn drain(&self, pool: &str) -> Result<(u16, String), UpstreamError>;
+    /// POST `/api/pools/{pool}/undrain` (F7).
+    fn undrain(&self, pool: &str) -> Result<(u16, String), UpstreamError>;
 }
 
 /// The real client. The scheduler's routes have no auth (F7, decision 16).
@@ -356,6 +393,21 @@ impl SchedulerApi for Scheduler {
             query,
             None,
         )
+    }
+
+    fn cancel(&self, pool: &str) -> Result<(u16, String), UpstreamError> {
+        let url = format!("{}/api/pools/{}/cancel", self.base, encode_segment(pool));
+        self.upstream.post_empty(ROUTE_POOL_CANCEL, &url, None)
+    }
+
+    fn drain(&self, pool: &str) -> Result<(u16, String), UpstreamError> {
+        let url = format!("{}/api/pools/{}/drain", self.base, encode_segment(pool));
+        self.upstream.post_empty(ROUTE_POOL_DRAIN, &url, None)
+    }
+
+    fn undrain(&self, pool: &str) -> Result<(u16, String), UpstreamError> {
+        let url = format!("{}/api/pools/{}/undrain", self.base, encode_segment(pool));
+        self.upstream.post_empty(ROUTE_POOL_UNDRAIN, &url, None)
     }
 }
 
@@ -535,8 +587,112 @@ mod tests {
             ) -> Result<(u16, String), UpstreamError> {
                 unreachable!()
             }
+            fn cancel(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn drain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn undrain(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
         }
         let pools = coder_pools(&Stub).expect("the fixture's pools");
         assert_eq!(pools, ["coders-a", "coders-b", "coders-c", "coders-d"]);
+    }
+
+    /// The three pool POSTs (F7) on the wire: each hits its own route with an
+    /// empty body. The trait-level tests see method calls; this is the one
+    /// test that watches the request line, so `drain` and `undrain` cannot
+    /// silently swap.
+    #[test]
+    fn the_pool_posts_hit_their_own_routes() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        fn one_post(call: impl Fn(&Scheduler) -> Result<(u16, String), UpstreamError>) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            let server = std::thread::spawn(move || {
+                let (mut conn, _) = listener.accept().expect("accept");
+                let mut reader = BufReader::new(conn.try_clone().expect("clone"));
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).expect("request line");
+                let mut content_length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("header");
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        content_length = value.trim().parse().expect("content-length");
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0u8; content_length];
+                std::io::Read::read_exact(&mut reader, &mut body).expect("body");
+                assert!(body.is_empty(), "the pool POSTs carry no body (F7)");
+                let body = "{}";
+                conn.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\
+                         Content-Type: application/json\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .expect("write");
+                request_line
+            });
+            let api = Scheduler::new(&format!("http://127.0.0.1:{port}"));
+            let (status, _) = call(&api).expect("the stub answers");
+            assert_eq!(status, 200);
+            server.join().expect("the stub read one request")
+        }
+
+        assert!(
+            one_post(|api| api.cancel("coders-a"))
+                .starts_with("POST /api/pools/coders-a/cancel HTTP/1.1"),
+        );
+        assert!(
+            one_post(|api| api.drain("coders-a"))
+                .starts_with("POST /api/pools/coders-a/drain HTTP/1.1"),
+        );
+        assert!(
+            one_post(|api| api.undrain("coders-a"))
+                .starts_with("POST /api/pools/coders-a/undrain HTTP/1.1"),
+        );
+    }
+
+    /// The 200 bodies of the three POSTs (written from the route code, task
+    /// 09 step 1) parse; a missing field is the C9 shape error naming it.
+    #[test]
+    fn the_post_answers_parse() {
+        let cancel = parse_cancel_answer(include_str!(
+            "../../tests/fixtures/scheduler/pool-cancel-ok.json"
+        ))
+        .expect("the cancel 200 body parses");
+        assert_eq!(cancel.cancelled_run_id, "01M8H10ZN04TRCBRC9T767881D");
+        let drain = parse_drain_answer(
+            ROUTE_POOL_DRAIN,
+            include_str!("../../tests/fixtures/scheduler/pool-drain-ok.json"),
+        )
+        .expect("the drain 200 body parses");
+        assert!(drain.drained);
+        let undrain = parse_drain_answer(
+            ROUTE_POOL_UNDRAIN,
+            include_str!("../../tests/fixtures/scheduler/pool-undrain-ok.json"),
+        )
+        .expect("the undrain 200 body parses");
+        assert!(!undrain.drained);
+
+        let error = parse_cancel_answer("{}").expect_err("cancelled_run_id is required");
+        let message = error.tool_error().message;
+        assert!(message.contains("POST /api/pools/{pool}/cancel"), "{message}");
+        assert!(message.contains("cancelled_run_id"), "{message}");
+        let error = parse_drain_answer(ROUTE_POOL_DRAIN, "{}").expect_err("drained is required");
+        let message = error.tool_error().message;
+        assert!(message.contains("POST /api/pools/{pool}/drain"), "{message}");
+        assert!(message.contains("drained"), "{message}");
     }
 }
