@@ -1,0 +1,55 @@
+[
+ {
+  "first_seen": "2026-11-29T06:13:33.058457+00:00",
+  "labels": [
+   "agent"
+  ],
+  "number": 11,
+  "override_rank": -1,
+  "rank_tier": "override",
+  "repo": "owner/repo-a",
+  "repo_priority": 0,
+  "title": "Title 11",
+  "waited_seconds": 0.0
+ },
+ {
+  "first_seen": "2026-11-29T06:13:33.058603+00:00",
+  "labels": [
+   "agent",
+   "priority"
+  ],
+  "number": 12,
+  "override_rank": null,
+  "rank_tier": "priority_label",
+  "repo": "owner/repo-a",
+  "repo_priority": 0,
+  "title": "Title 12",
+  "waited_seconds": 0.0
+ },
+ {
+  "first_seen": "2026-11-29T01:13:33.058733+00:00",
+  "labels": [
+   "agent"
+  ],
+  "number": 13,
+  "override_rank": null,
+  "rank_tier": "past_ceiling",
+  "repo": "owner/repo-b",
+  "repo_priority": 10,
+  "title": "Title 13",
+  "waited_seconds": 18000.0
+ },
+ {
+  "first_seen": "2026-11-29T06:13:33.058811+00:00",
+  "labels": [
+   "agent"
+  ],
+  "number": 14,
+  "override_rank": null,
+  "rank_tier": "repo_priority",
+  "repo": "owner/repo-b",
+  "repo_priority": 10,
+  "title": "Title 14",
+  "waited_seconds": 0.0
+ }
+]

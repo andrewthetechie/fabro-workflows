@@ -580,6 +580,29 @@ DEFAULT_HISTORY_LIMIT = 200
 
 
 @dataclass(frozen=True)
+class HistoryFilter:
+    """The optional `/api/history` filters (factory-mcp C1), already validated.
+
+    Every value is bound as a SQL parameter, never interpolated. `since` and
+    `until` are normalized to ISO-8601 UTC by the route, so comparing them
+    against the stored `finished_at` (also ISO-8601 UTC) as strings is
+    chronological. `cursor` is the `(finished_at, run_id)` key of the last row
+    of the previous page; `history_rows` applies it in the sort's direction.
+    The route rejects a cursor with any sort but `finished_at`, so the
+    comparison here always matches the `ORDER BY ... run_id` tie-break.
+    """
+
+    since: str | None = None
+    until: str | None = None
+    repo: str | None = None
+    workflow: str | None = None
+    kind: str | None = None
+    issue: int | None = None
+    pr: int | None = None
+    cursor: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
 class RunOutcome:
     """What a released run turned out to be, for its `run_history` row.
 
@@ -813,6 +836,7 @@ class Store:
         sort: str = DEFAULT_HISTORY_SORT,
         descending: bool = True,
         limit: int | None = DEFAULT_HISTORY_LIMIT,
+        filters: HistoryFilter | None = None,
     ) -> list[sqlite3.Row]:
         """Released runs, newest first by default.
 
@@ -822,26 +846,86 @@ class Store:
         from a URL query string, and a typo should show the operator the ordinary page
         rather than a 500.
 
+        `filters` is factory-mcp's C1: a typed object of already-validated values,
+        combined with AND, every one a bound parameter. The cursor clause follows
+        the sort's direction so "the rows after this key" means the next page in
+        either direction.
+
         `limit=None` means every row, which is what `?limit=all` asks for.
 
-        The ORDER BY and the LIMIT are one statement on purpose. Sorting a fetched
-        page in Python would answer a different question -- "the longest of the most
-        recent 200" rather than "the longest" -- and it would look right.
+        The WHERE, ORDER BY and LIMIT are one statement on purpose. Filtering or
+        sorting a fetched page in Python would answer a different question -- "the
+        longest of the most recent 200" rather than "the longest" -- and it would
+        look right.
 
         `run_id` is the tiebreaker on every sort so the order is total and a page does
         not reshuffle between two requests that sort on equal values.
         """
         column = sort if sort in HISTORY_SORT_COLUMNS else DEFAULT_HISTORY_SORT
         direction = "DESC" if descending else "ASC"
-        statement = (
-            f"SELECT * FROM run_history ORDER BY {column} {direction}, run_id {direction}"
-        )
-        params: tuple[object, ...] = ()
+        statement = "SELECT * FROM run_history"
+        clauses: list[str] = []
+        params: list[object] = []
+        if filters is not None:
+            if filters.since is not None:
+                clauses.append("finished_at >= ?")
+                params.append(filters.since)
+            if filters.until is not None:
+                clauses.append("finished_at < ?")
+                params.append(filters.until)
+            if filters.repo is not None:
+                clauses.append("repo = ?")
+                params.append(filters.repo)
+            if filters.workflow is not None:
+                clauses.append("workflow = ?")
+                params.append(filters.workflow)
+            if filters.kind is not None:
+                clauses.append("kind = ?")
+                params.append(filters.kind)
+            if filters.issue is not None:
+                clauses.append("issue_number = ?")
+                params.append(filters.issue)
+            if filters.pr is not None:
+                clauses.append("pr_number = ?")
+                params.append(filters.pr)
+            if filters.cursor is not None:
+                op = "<" if descending else ">"
+                clauses.append(
+                    f"(finished_at {op} ? OR (finished_at = ? AND run_id {op} ?))"
+                )
+                params.extend((filters.cursor[0], filters.cursor[0], filters.cursor[1]))
+        if clauses:
+            statement += " WHERE " + " AND ".join(clauses)
+        statement += f" ORDER BY {column} {direction}, run_id {direction}"
         if limit is not None:
             statement += " LIMIT ?"
-            params = (limit,)
+            params.append(limit)
         with self._lock:
-            return self._conn.execute(statement, params).fetchall()
+            return self._conn.execute(statement, tuple(params)).fetchall()
+
+    def run_detail(
+        self, run_id: str
+    ) -> tuple[sqlite3.Row, sqlite3.Row | None, list[sqlite3.Row]] | None:
+        """One released run's three rows (factory-mcp C2): history, summary, reviews.
+
+        `None` when the run has no `run_history` row; the summary is `None` when the
+        collector has not reached the run. All three reads are one connection under
+        one lock, so the payload cannot mix a history row with a summary a
+        re-summarize replaced between two selects.
+        """
+        with self._lock:
+            history = self._conn.execute(
+                "SELECT * FROM run_history WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if history is None:
+                return None
+            summary = self._conn.execute(
+                "SELECT * FROM run_summary WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            reviews = self._conn.execute(
+                "SELECT * FROM run_task_reviews WHERE run_id = ? ORDER BY seq", (run_id,)
+            ).fetchall()
+        return history, summary, reviews
 
     def last_pool_for_repo(self, repo: str) -> str | None:
         """The coder instance this repo most recently ran on, if it ever has.

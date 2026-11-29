@@ -1,0 +1,92 @@
+{
+ "history": {
+  "category": null,
+  "coder_pool": "coders-a",
+  "dispatched_at": "2026-09-20T12:00:00+00:00",
+  "finished_at": "2026-11-27T14:05:11+00:00",
+  "had_orientation": true,
+  "had_pack": true,
+  "hosted_cost_usd_micros": 200000,
+  "hosted_tokens": 8000,
+  "issue_number": 101,
+  "kind": "succeeded",
+  "local_cost_usd_micros": 100000,
+  "local_tokens": 12000,
+  "merged": true,
+  "pr_lookup": "found",
+  "pr_number": 202,
+  "pr_url": "https://github.com/owner/repo-a/pull/202",
+  "precheck_verdict": "ready",
+  "reason": "completed",
+  "repo": "owner/repo-a",
+  "requeue_attempt": 0,
+  "run_id": "01J9Z8Y7X6W5V4T3S2R1Q0P9N0",
+  "target_kind": "issue",
+  "workflow": "backlog"
+ },
+ "summary": {
+  "attempts": 1,
+  "dispositions": {},
+  "error": null,
+  "events": 42,
+  "final_routes": [],
+  "first_edit_ms": [],
+  "first_round": null,
+  "loop_exhausted": 0,
+  "model_usage": null,
+  "model_usage_at": null,
+  "path": [
+   "claim>prep",
+   "prep>decompose"
+  ],
+  "post_iterations": 0,
+  "pre_review_arm": null,
+  "pre_review_verdict": null,
+  "refute": [
+   {
+    "ci_credited": null,
+    "hygiene_cleared": null,
+    "hygiene_tampering": null,
+    "hygiene_unsure": null,
+    "not_met": false,
+    "unverifiable_only": null,
+    "verdict": "pass"
+   }
+  ],
+  "run_id": "01J9Z8Y7X6W5V4T3S2R1Q0P9N0",
+  "status": "ok",
+  "summarized_at": "2026-11-29T06:13:33.035467+00:00",
+  "task_plans": {
+   "edges": 0,
+   "goals": 0,
+   "types": {}
+  },
+  "task_sources": {},
+  "task_validation_unchecked": 0,
+  "task_validation_untested": 0,
+  "task_validations": [],
+  "terminal_node": "open_pr"
+ },
+ "task_reviews": [
+  {
+   "disputed": 0,
+   "dropped": 0,
+   "edges": 2,
+   "edges_covered": 2,
+   "errors": 0,
+   "failover": 0,
+   "ms": 60000,
+   "refute_served": "box",
+   "review_served": "box",
+   "round": 1,
+   "run_id": "01J9Z8Y7X6W5V4T3S2R1Q0P9N0",
+   "seq": 1,
+   "source": "plan",
+   "task": "T1",
+   "tries": 0,
+   "verdict": "pass",
+   "warnings": 0,
+   "withdrawn": 0
+  }
+ ]
+}

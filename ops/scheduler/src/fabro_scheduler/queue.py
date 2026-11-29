@@ -105,24 +105,47 @@ def repo_statuses(
     return statuses
 
 
+# The four rank tiers (factory-mcp C3, O8), in dispatch order, highest first.
+# `rank` builds its groups by calling `rank_tier`, so the tier an item is
+# published with and the group it sorts in cannot disagree.
+RANK_TIERS = ("override", "priority_label", "past_ceiling", "repo_priority")
+
+
+def rank_tier(item: QueueItem, ceiling: timedelta) -> str:
+    """The one tier `item` sorts in: the rule that placed it in dispatch order.
+
+    The precedence is `rank`'s own: an Override beats the `priority` label, the
+    label beats the ceiling, and everything else waits on repo priority. Each
+    item is in exactly one tier.
+    """
+    if item.override_rank is not None:
+        return "override"
+    if PRIORITY_LABEL in item.issue.labels:
+        return "priority_label"
+    if item.waited > ceiling:
+        return "past_ceiling"
+    return "repo_priority"
+
+
 def rank(items: Sequence[QueueItem], ceiling: timedelta) -> list[QueueItem]:
     """Return `items` in dispatch order. Does not mutate its argument."""
+    tiers: dict[str, list[QueueItem]] = {name: [] for name in RANK_TIERS}
+    for item in items:
+        tiers[rank_tier(item, ceiling)].append(item)
     overridden = sorted(
-        (item for item in items if item.override_rank is not None),
+        tiers["override"],
         key=lambda item: (item.override_rank, item.issue.number),
     )
-    rest = [item for item in items if item.override_rank is None]
     prioritized = sorted(
-        (item for item in rest if PRIORITY_LABEL in item.issue.labels),
+        tiers["priority_label"],
         key=lambda item: (item.issue.first_seen, item.issue.number),
     )
-    rest = [item for item in rest if PRIORITY_LABEL not in item.issue.labels]
     starved = sorted(
-        (item for item in rest if item.waited > ceiling),
+        tiers["past_ceiling"],
         key=lambda item: (item.issue.first_seen, item.issue.number),
     )
     waiting = sorted(
-        (item for item in rest if item.waited <= ceiling),
+        tiers["repo_priority"],
         key=lambda item: (item.repo_priority, item.issue.number),
     )
     return overridden + prioritized + starved + waiting

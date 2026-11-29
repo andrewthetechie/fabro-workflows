@@ -13,7 +13,14 @@ import pytest
 
 from fabro_scheduler.config import RepoConfig, load_config
 from fabro_scheduler.github import Issue
-from fabro_scheduler.queue import QueueItem, build_queue, rank, repo_statuses
+from fabro_scheduler.queue import (
+    RANK_TIERS,
+    QueueItem,
+    build_queue,
+    rank,
+    rank_tier,
+    repo_statuses,
+)
 from fabro_scheduler.store import Store
 
 NOW = datetime(2026, 9, 18, 12, 0, tzinfo=UTC)
@@ -363,3 +370,51 @@ def test_build_queue_reads_the_priority_label_from_the_cache(store):
     store.upsert_issue(issue("o/b", 2, labels=("agent", "priority"), first_seen=NOW))
     items = build_queue([repo("o/a", -99), repo("o/b", 50)], store, NOW, CEILING)
     assert [i.issue.number for i in items] == [2, 1]
+
+
+# --- the rank tier (factory-mcp C3) -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "queue_item,tier",
+    [
+        (item("o/a", 1, override=-1), "override"),
+        (labelled("o/a", 1, ("agent", "priority")), "priority_label"),
+        (item("o/a", 1, waited=timedelta(hours=5)), "past_ceiling"),
+        (item("o/a", 1), "repo_priority"),
+    ],
+)
+def test_rank_tier_names_each_rule(queue_item, tier):
+    assert rank_tier(queue_item, CEILING) == tier
+
+
+def test_the_tier_names_are_the_contracts_four_in_dispatch_order():
+    assert RANK_TIERS == ("override", "priority_label", "past_ceiling", "repo_priority")
+
+
+def test_an_overridden_priority_item_is_in_the_override_tier_only():
+    both = labelled("o/a", 1, ("agent", "priority"), override=-1)
+    assert rank_tier(both, CEILING) == "override"
+
+
+def test_a_priority_item_past_the_ceiling_is_in_the_label_tier():
+    both = labelled("o/a", 1, ("agent", "priority"), waited=timedelta(hours=9))
+    assert rank_tier(both, CEILING) == "priority_label"
+
+
+def test_waited_exactly_at_the_ceiling_is_not_past_it():
+    assert rank_tier(item("o/a", 1, waited=CEILING), CEILING) == "repo_priority"
+
+
+def test_rank_groups_the_items_by_their_tier_in_tier_order():
+    # One item per tier, shuffled: `rank` must return them in the tiers'
+    # contract order, each in the tier `rank_tier` names for it.
+    items = [
+        item("o/d", 4),
+        item("o/c", 3, waited=timedelta(hours=5)),
+        labelled("o/b", 2, ("agent", "priority")),
+        item("o/a", 1, override=-1),
+    ]
+    ordered = rank(items, CEILING)
+    assert [rank_tier(i, CEILING) for i in ordered] == list(RANK_TIERS)
+    assert [i.issue.number for i in ordered] == [1, 2, 3, 4]

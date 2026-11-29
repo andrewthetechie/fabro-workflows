@@ -40,8 +40,10 @@ missing, and the page is the surface where that is visible at a glance.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 from collections.abc import Mapping, Sequence
@@ -74,9 +76,16 @@ from .fabro import FabroClient, FabroError, RunNotStarted
 from .inventory import InventoryPoller
 from .lease import Lease, LeaseConflict, LeaseStore
 from .probe import RunProbe
-from .queue import QueueItem, RepoStatus, build_queue, repo_statuses, holding_labels
+from .queue import (
+    QueueItem,
+    RepoStatus,
+    build_queue,
+    rank_tier,
+    repo_statuses,
+    holding_labels,
+)
 from .reconcile import ReleasePoller, recover
-from .store import DEFAULT_HISTORY_LIMIT, DEFAULT_HISTORY_SORT, Store
+from .store import DEFAULT_HISTORY_LIMIT, DEFAULT_HISTORY_SORT, HistoryFilter, Store
 from .workflow_version import WorkflowVersionError
 
 log = logging.getLogger(__name__)
@@ -88,6 +97,12 @@ log = logging.getLogger(__name__)
 DEFAULT_CONFIG_PATH = Path("/app/repos.toml")
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+
+# Fabro's run ids are 26 Crockford base32 characters (factory-mcp C2/C6).
+RUN_ID_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+
+# The four run outcomes (factory-mcp C1, F2). Anything else as `?kind=` is a 400.
+HISTORY_KINDS = frozenset({"succeeded", "failed", "dead", "lost"})
 
 
 class DispatchOnceRequest(BaseModel):
@@ -522,7 +537,9 @@ def build_app(
         operator curls — wants it in exactly this order.
         """
         items, _ = current_queue()
-        return [_queue_item_payload(item) for item in items]
+        return [
+            _queue_item_payload(item, config.starvation_ceiling) for item in items
+        ]
 
     @app.get("/api/repos")
     def api_repos() -> list[dict[str, object]]:
@@ -657,19 +674,70 @@ def build_app(
         sort: str | None = None,
         dir: str | None = None,
         limit: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        repo: str | None = None,
+        workflow: str | None = None,
+        kind: str | None = None,
+        issue: str | None = None,
+        pr: str | None = None,
+        cursor: str | None = None,
     ) -> list[dict[str, object]]:
         """Released runs, newest finished first. The JSON twin of `/history`.
 
         `limit` is a string rather than an int because `all` is a legal value;
-        `_history_query` is what turns it into `None`.
+        `_history_query` is what turns it into `None`. The factory-mcp filters
+        (C1) also arrive as strings: a bad value is a 400 naming the parameter,
+        not FastAPI's 422, because the caller is a machine that asked a precise
+        question and must not be handed a silently widened answer.
         """
         column, descending, capped = _history_query(sort, dir, limit)
+        filters = _history_filters(
+            sort=column,
+            since=since,
+            until=until,
+            repo=repo,
+            workflow=workflow,
+            kind=kind,
+            issue=issue,
+            pr=pr,
+            cursor=cursor,
+        )
         return [
             _history_payload(row)
             for row in store.history_rows(
-                sort=column, descending=descending, limit=capped
+                sort=column, descending=descending, limit=capped, filters=filters
             )
         ]
+
+    @app.get("/api/history/{run_id}")
+    def api_history_run(run_id: str) -> dict[str, object]:
+        """One released run: its history row, its summary and its Task reviews (C2).
+
+        Run history holds released leased runs only, so a live, automation-fired,
+        background or hand-fired run id is a 404 here even while fabro still has
+        the run; the factory-mcp server's `get_run` falls back to fabro on it.
+        """
+        if not RUN_ID_PATTERN.match(run_id):
+            raise HTTPException(
+                status_code=400,
+                detail="run_id must be 26 Crockford base32 characters",
+            )
+        detail = store.run_detail(run_id)
+        if detail is None:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"run {run_id} has no run_history row; Run history holds "
+                    "released leased runs only"
+                ),
+            )
+        history, summary, reviews = detail
+        return {
+            "history": _history_payload(history),
+            "summary": _summary_payload(summary),
+            "task_reviews": [dict(review) for review in reviews],
+        }
 
     @app.get("/api/scorecard", response_model=None)
     def api_scorecard(
@@ -1517,7 +1585,7 @@ def _with_requeues(label: str, row: sqlite3.Row) -> str:
     return f"{label} ×{attempts + 1}" if attempts else label
 
 
-def _queue_item_payload(item: QueueItem) -> dict[str, object]:
+def _queue_item_payload(item: QueueItem, ceiling: timedelta) -> dict[str, object]:
     return {
         "repo": item.issue.repo,
         "number": item.issue.number,
@@ -1525,6 +1593,10 @@ def _queue_item_payload(item: QueueItem) -> dict[str, object]:
         "labels": sorted(item.issue.labels),
         "repo_priority": item.repo_priority,
         "override_rank": item.override_rank,
+        # The rule that placed the item in dispatch order (factory-mcp C3),
+        # from the same `rank_tier` that `rank()` sorts by, so the tier the
+        # payload names and the position the item holds never disagree.
+        "rank_tier": rank_tier(item, ceiling),
         "first_seen": item.issue.first_seen.isoformat(),
         "waited_seconds": round(item.waited.total_seconds(), 1),
     }
@@ -1606,6 +1678,137 @@ def _history_query(
     return (sort or DEFAULT_HISTORY_SORT), descending, capped
 
 
+def _history_filters(
+    *,
+    sort: str,
+    since: str | None,
+    until: str | None,
+    repo: str | None,
+    workflow: str | None,
+    kind: str | None,
+    issue: str | None,
+    pr: str | None,
+    cursor: str | None,
+) -> HistoryFilter | None:
+    """The C1 query parameters as one typed filter, or None when none were given.
+
+    Unlike `_history_query`, which turns any typo into a usable default for the
+    operator's page, these are machine-facing (factory-mcp): a bad value is a
+    400 whose `detail` names the parameter, because a silently widened window
+    would answer a question nobody asked. `cursor` is legal only with the
+    default sort: its "rows after this key" comparison is the `finished_at,
+    run_id` tie-break, and any other sort has no such key.
+    """
+    if all(
+        value is None
+        for value in (since, until, repo, workflow, kind, issue, pr, cursor)
+    ):
+        return None
+    if cursor is not None and sort != DEFAULT_HISTORY_SORT:
+        raise HTTPException(
+            status_code=400,
+            detail="cursor is only legal with the default sort (finished_at)",
+        )
+    return HistoryFilter(
+        since=_history_time("since", since),
+        until=_history_time("until", until),
+        repo=repo,
+        workflow=workflow,
+        kind=_history_kind(kind),
+        issue=_history_int("issue", issue),
+        pr=_history_int("pr", pr),
+        cursor=_history_cursor(cursor),
+    )
+
+
+def _history_time(name: str, value: str | None) -> str | None:
+    """An ISO 8601 date or timestamp, normalized to UTC. A date is its midnight."""
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{name} must be an ISO 8601 date or timestamp",
+        ) from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat()
+
+
+def _history_kind(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if value not in HISTORY_KINDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"kind must be one of {', '.join(sorted(HISTORY_KINDS))}",
+        )
+    return value
+
+
+def _history_int(name: str, value: str | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail=f"{name} must be an integer"
+        ) from None
+
+
+def _history_cursor(value: str | None) -> tuple[str, str] | None:
+    """`<finished_at>,<run_id>`: the key of the last row of the previous page."""
+    if value is None:
+        return None
+    finished, comma, run_id = value.partition(",")
+    if not comma or not finished or not run_id:
+        raise HTTPException(
+            status_code=400, detail="cursor must be <finished_at>,<run_id>"
+        )
+    return (_history_time("cursor", finished) or "", run_id)
+
+
+# The `run_summary` TEXT columns that hold JSON, per the DDL in `store.py`.
+# `model_usage` is TEXT but a status word, not JSON, and is published as stored.
+SUMMARY_JSON_COLUMNS = frozenset({
+    "path",
+    "refute",
+    "first_edit_ms",
+    "dispositions",
+    "task_validations",
+    "final_routes",
+    "task_sources",
+    "first_round",
+    "task_plans",
+})
+
+
+def _summary_payload(row: sqlite3.Row | None) -> dict[str, object] | None:
+    """One `run_summary` row as JSON, its JSON TEXT columns parsed (C2).
+
+    A NULL column stays `null`: a run summarized before a column existed was
+    not measured, and defaulting it to `0` would invent a measurement. A JSON
+    column that does not parse is published as `{"unparsed": <text>}` rather
+    than failing the whole read -- the row is the record, and dropping it
+    would hide the run.
+    """
+    if row is None:
+        return None
+    payload: dict[str, object] = {}
+    for key in row.keys():
+        value = row[key]
+        if value is not None and key in SUMMARY_JSON_COLUMNS:
+            try:
+                value = json.loads(value)
+            except ValueError:
+                value = {"unparsed": value}
+        payload[key] = value
+    return payload
+
+
 def _history_payload(row: sqlite3.Row) -> dict[str, object]:
     """One `run_history` row as JSON.
 
@@ -1631,6 +1834,16 @@ def _history_payload(row: sqlite3.Row) -> dict[str, object]:
         "pr_number": row["pr_number"],
         "pr_url": row["pr_url"],
         "merged": None if merged is None else bool(merged),
+        # factory-mcp C1: the run's arm, its target and the background lane's
+        # notes at dispatch. `had_pack`/`had_orientation` are 0/1/NULL columns,
+        # published as true/false/null exactly as `merged` is.
+        "workflow": row["workflow"],
+        "target_kind": row["target_kind"],
+        "precheck_verdict": row["precheck_verdict"],
+        "had_pack": None if row["had_pack"] is None else bool(row["had_pack"]),
+        "had_orientation": (
+            None if row["had_orientation"] is None else bool(row["had_orientation"])
+        ),
         "local_tokens": row["local_tokens"],
         "hosted_tokens": row["hosted_tokens"],
         "local_cost_usd_micros": row["local_cost_usd_micros"],

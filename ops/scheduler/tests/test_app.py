@@ -251,6 +251,25 @@ def test_api_queue_is_a_ranked_list(config, store, client):
     assert "waited_seconds" in body[0]
 
 
+def test_api_queue_publishes_the_rank_tier(config, store, client):
+    # factory-mcp C3: one item per tier, in dispatch order, each named by the
+    # same `rank_tier` rule `rank()` sorts by. The default ceiling is 4h.
+    store.set_override("andrewthetechie/jelly-swipe", 1, -1)
+    store.upsert_issue(issue("andrewthetechie/jelly-swipe", 1))
+    store.upsert_issue(issue("andrewthetechie/writers-app", 2, labels=("agent", "priority")))
+    store.upsert_issue(issue("andrewthetechie/writers-app", 3, waited=timedelta(hours=5)))
+    store.upsert_issue(issue("andrewthetechie/writers-app", 4))
+
+    body = client.get("/api/queue").json()
+
+    assert [(row["number"], row["rank_tier"]) for row in body] == [
+        (1, "override"),
+        (2, "priority_label"),
+        (3, "past_ceiling"),
+        (4, "repo_priority"),
+    ]
+
+
 def test_the_page_renders_the_ranked_queue(config, store, client):
     store.upsert_issue(issue("andrewthetechie/writers-app", 5))  # priority 20
     store.upsert_issue(issue("andrewthetechie/jelly-swipe", 9))  # priority 99
@@ -992,6 +1011,9 @@ def test_history_is_newest_finished_first(client, store):
         "run_id", "coder_pool", "repo", "issue_number", "dispatched_at",
         "finished_at", "kind", "reason", "category", "requeue_attempt",
         "pr_lookup", "pr_number", "pr_url", "merged",
+        # factory-mcp C1: the run's arm, target and background-lane notes.
+        "workflow", "target_kind", "precheck_verdict", "had_pack",
+        "had_orientation",
         "local_tokens", "hosted_tokens",
         "local_cost_usd_micros", "hosted_cost_usd_micros",
     }
