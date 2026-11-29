@@ -275,6 +275,37 @@ mod tests {
         fn history_run(&self, _run_id: &str) -> Result<(u16, String), UpstreamError> {
             Ok((self.status, self.body.clone()))
         }
+
+        fn queue(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/queue")
+        }
+
+        fn pools(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/pools")
+        }
+
+        fn box_health(&self, _: u32) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/box-health")
+        }
+
+        fn health(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /health")
+        }
+
+        fn calibration(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/background/calibration")
+        }
+
+        fn scorecard(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/scorecard")
+        }
+
+        fn scorecard_workflows(
+            &self,
+            _: &[(&str, String)],
+        ) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run_routing never calls /api/scorecard/workflows")
+        }
     }
 
     fn args(value: Value) -> Map<String, Value> {

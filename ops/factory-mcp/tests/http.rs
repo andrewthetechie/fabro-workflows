@@ -327,18 +327,15 @@ fn one_bad_argument_per_input_rule() {
 
 /// Step 5: every not-yet-built tool, called through the rmcp router with
 /// valid inputs, answers `is_error: true` with the C9 placeholder code
-/// (`get_factory_map` (task 04), `list_runs` and `get_run` (tasks 05 and 06)
-/// and `get_run_routing` (task 06) are built and have their own tests).
+/// (`get_factory_map` (task 04), `list_runs` and `get_run` (tasks 05 and 06),
+/// `get_run_routing` (task 06) and the four scheduler tools (task 07) are
+/// built and have their own tests).
 #[test]
 fn every_stub_answers_the_not_built_placeholder() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
     let calls: Vec<(&str, Value)> = vec![
-        ("get_scorecard", json!({"from": "2026-11-01", "by_workflow": true})),
-        ("get_queue", json!({})),
-        ("get_pools", json!({"hours": 24})),
-        ("get_scheduler", json!({})),
         ("list_issues", json!({"repo": "owner/repo-a", "labels": ["agent"], "state": "open"})),
         ("get_precheck", json!({})),
         ("get_precheck", json!({"repo": "owner/repo-a", "issue": 5})),
@@ -395,9 +392,11 @@ fn get_factory_map_answers_over_http() {
 /// the upstream clients, so with nothing at the configured URLs they answer
 /// `upstream_unavailable`, never the not-built placeholder. `get_run`'s
 /// scheduler failure is a transport one, so C9's degradation hands it to
-/// fabro — which is down too, and is the route the error names.
+/// fabro — which is down too, and is the route the error names. The four
+/// scheduler tools (task 07) answer the same way, each naming its first
+/// route.
 #[test]
-fn the_history_tools_are_wired_to_their_upstreams() {
+fn the_built_tools_are_wired_to_their_upstreams() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
@@ -405,6 +404,15 @@ fn the_history_tools_are_wired_to_their_upstreams() {
         ("list_runs", json!({"since": "2026-11-01"}), "GET /api/history"),
         ("get_run", json!({"run_id": RUN_ID}), "GET /runs/{id}"),
         ("get_run_routing", json!({"run_id": RUN_ID}), "GET /runs/{id}/events"),
+        ("get_queue", json!({}), "GET /api/queue"),
+        ("get_pools", json!({"hours": 24}), "GET /api/pools"),
+        ("get_scheduler", json!({}), "GET /health"),
+        ("get_scorecard", json!({"from": "2026-11-01"}), "GET /api/scorecard"),
+        (
+            "get_scorecard",
+            json!({"from": "2026-11-01", "by_workflow": true}),
+            "GET /api/scorecard/workflows",
+        ),
     ] {
         let result = mcp.call(tool, arguments.clone());
         let text = result["content"][0]["text"].as_str().expect("text");

@@ -1,0 +1,281 @@
+{
+ "architecture_merge_rate": 0.8260869565217391,
+ "architecture_merged_workflow": 19,
+ "architecture_prs": 23,
+ "box_hours": 253.32003777777777,
+ "box_hours_per_merge": 5.757273585858585,
+ "closed": 1,
+ "end": "2026-11-30T00:00:00+00:00",
+ "endings": {
+  "PR opened": 60,
+  "cancelled": 6,
+  "no PR": 6
+ },
+ "failovers": [
+  {
+   "error_kind": "quota_exceeded",
+   "from_model": "kimi/kimi-k3",
+   "node": "spec",
+   "runs": 53,
+   "to_model": "zai/glm-5.3-flash"
+  },
+  {
+   "error_kind": "quota_exceeded",
+   "from_model": "kimi/kimi-k3",
+   "node": "standards",
+   "runs": 53,
+   "to_model": "zai/glm-5.3-flash"
+  },
+  {
+   "error_kind": "quota_exceeded",
+   "from_model": "kimi/kimi-k3",
+   "node": "plan",
+   "runs": 32,
+   "to_model": "zai/glm-5.3-flash"
+  }
+ ],
+ "final_validation": {
+  "reached": 62,
+  "red_rate": 0.04838709677419355,
+  "routes": {
+   "fix": 3,
+   "pr": 59
+  },
+  "unrouted": 0
+ },
+ "held": {
+  "CI": 3,
+  "diff hygiene": 6,
+  "no report": 1,
+  "refuter": 6
+ },
+ "hosted_cost_usd": 0.0,
+ "hosted_tokens": 241639742,
+ "lease_hours": {
+  "hosted agents": 19.043909999999997,
+  "human gates": 0.0,
+  "improve": 0.0,
+  "merge phase": 0.6972633333333332,
+  "other commands": 40.91950999999994,
+  "overhead": 0.6471733333333336,
+  "validate": 0.1692136111111111,
+  "writing code": 191.8429675000001
+ },
+ "lease_hours_summarized": 253.32003777777777,
+ "lease_share": {
+  "hosted agents": 0.07517727443537672,
+  "human gates": 0.0,
+  "improve": 0.0,
+  "merge phase": 0.0027524997211037837,
+  "other commands": 0.16153285922014637,
+  "overhead": 0.002554765659324034,
+  "validate": 0.0006679835223281937,
+  "writing code": 0.757314617441721
+ },
+ "merge_rate": 0.7333333333333333,
+ "merged_operator": 15,
+ "merged_workflow": 44,
+ "models": [
+  {
+   "cache_read_tokens": 1214785937,
+   "cache_write_tokens": 0,
+   "cost_usd": null,
+   "input_tokens": 19648380,
+   "local": true,
+   "model_id": "coders-c",
+   "output_tokens": 11442932,
+   "provider": "box-b",
+   "runs": 40,
+   "share": 0.45869556173116743,
+   "stages": 352,
+   "total_tokens": 1245877249
+  },
+  {
+   "cache_read_tokens": 1199652122,
+   "cache_write_tokens": 0,
+   "cost_usd": null,
+   "input_tokens": 17649509,
+   "local": true,
+   "model_id": "coders-a",
+   "output_tokens": 11312409,
+   "provider": "box-a",
+   "runs": 28,
+   "share": 0.4523397531184864,
+   "stages": 251,
+   "total_tokens": 1228614040
+  },
+  {
+   "cache_read_tokens": 164485376,
+   "cache_write_tokens": 0,
+   "cost_usd": null,
+   "input_tokens": 14980145,
+   "local": false,
+   "model_id": "glm-5.3-flash",
+   "output_tokens": 3638298,
+   "provider": "zai",
+   "runs": 60,
+   "share": 0.06741347045123465,
+   "stages": 188,
+   "total_tokens": 183103819
+  }
+ ],
+ "models_runs": 72,
+ "no_pr": [
+  {
+   "box_hours": 4.800199444444445,
+   "runs": 2,
+   "terminal_node": "mark_stuck"
+  },
+  {
+   "box_hours": 4.497075833333334,
+   "runs": 4,
+   "terminal_node": "return_to_triage"
+  },
+  {
+   "box_hours": 2.482041388888889,
+   "runs": 1,
+   "terminal_node": "final_check"
+  }
+ ],
+ "open": 0,
+ "operator_commit_prs": 0,
+ "operator_commit_rate": 0.0,
+ "operator_commits": 0,
+ "other_merge_rate": 0.6756756756756757,
+ "other_merged_workflow": 25,
+ "other_prs": 37,
+ "prs": 60,
+ "refute": {
+  "first_ci_credited": 133,
+  "first_ci_credited_runs": 61,
+  "first_fail_defects": 5,
+  "first_fail_not_met": 8,
+  "first_fail_other_unknown": 0,
+  "first_fail_unknown": 0,
+  "first_fail_unverifiable_only": 2,
+  "first_invalid": 0,
+  "first_pass": 46,
+  "fix_cleared": 8,
+  "fix_turns": 12,
+  "hygiene_cleared": 50,
+  "hygiene_runs": 40,
+  "hygiene_tampering": 1,
+  "hygiene_unsure": 2,
+  "ruled_merge_runs": [
+   {
+    "cleared": 6,
+    "pr_number": 3249,
+    "repo": "owner/repo-c",
+    "run_id": "01M8FJEDYD645HC2AXBJ5NWT4D",
+    "url": "https://github.com/owner/repo-c/pull/3249"
+   },
+   {
+    "cleared": 1,
+    "pr_number": 2409,
+    "repo": "owner/repo-e",
+    "run_id": "01M89RYBE4K5GYC2N47XGNC7E5",
+    "url": "https://github.com/owner/repo-e/pull/2409"
+   }
+  ],
+  "ruled_merges": 9,
+  "runs": 61
+ },
+ "repos": [
+  {
+   "box_hours": 87.8830577777778,
+   "merged_workflow": 24,
+   "prs": 28,
+   "repo": "owner/repo-e",
+   "runs": 35
+  },
+  {
+   "box_hours": 86.52413999999999,
+   "merged_workflow": 1,
+   "prs": 9,
+   "repo": "owner/repo-c",
+   "runs": 10
+  },
+  {
+   "box_hours": 73.42743555555556,
+   "merged_workflow": 18,
+   "prs": 22,
+   "repo": "owner/repo-a",
+   "runs": 25
+  }
+ ],
+ "runs": 72,
+ "runs_summarized": 72,
+ "sharpen_applied": 0,
+ "sharpen_merged": 0,
+ "sharpen_prs": 0,
+ "sharpen_unapplied": 0,
+ "start": "2026-11-23T00:00:00+00:00",
+ "task_validation": {
+  "all_minutes": {
+   "count": 216,
+   "p50": 4.363858333333333,
+   "p90": 7.8527249999999995
+  },
+  "by_mode": {
+   "full": 58,
+   "legacy": 1,
+   "scoped": 157
+  },
+  "full_reasons": {
+   "deleted": 2,
+   "final_fix": 3,
+   "full_glob": 16,
+   "too_many_tests": 36,
+   "unowned_test": 1
+  },
+  "mode_minutes": {
+   "full": {
+    "count": 58,
+    "p50": 7.618125,
+    "p90": 11.162320000000001
+   },
+   "legacy": {
+    "count": 1,
+    "p50": 2.1997666666666666,
+    "p90": 2.1997666666666666
+   },
+   "scoped": {
+    "count": 157,
+    "p50": 1.6761166666666667,
+    "p90": 4.751976666666667
+   }
+  },
+  "red": {
+   "full": 2,
+   "legacy": 1,
+   "scoped": 1
+  },
+  "unchecked": 16,
+  "untested": 132,
+  "visits": 216
+ },
+ "time_to_merge_hours": {
+  "architecture": {
+   "count": 23,
+   "p50": 0.2136111111111111,
+   "p90": 5.4831111111111115
+  },
+  "other": {
+   "count": 36,
+   "p50": 0.32180555555555557,
+   "p90": 5.832222222222223
+  }
+ },
+ "timeouts": {
+  "iterate_t1": 5,
+  "local_spec": 5,
+  "local_standards": 6,
+  "plan_review": 14
+ },
+ "unknown": 0,
+ "workflow_runs": {
+  "backlog": 3,
+  "ralph": 65,
+  "ralph-v2": 4
+ }
+}

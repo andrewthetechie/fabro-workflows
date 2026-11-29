@@ -1,0 +1,32 @@
+[
+ {
+  "box_host": "10.10.0.29",
+  "coder_pool": "coders-a",
+  "drained": false,
+  "lease": {
+   "dispatched_at": "2026-11-28T12:10:36.620021+00:00",
+   "issue_number": 3238,
+   "repo": "owner/repo-c",
+   "run_id": "01M8H10ZN04TRCBRC9T767881D",
+   "target_kind": "issue"
+  }
+ },
+ {
+  "box_host": "10.10.0.29",
+  "coder_pool": "coders-b",
+  "drained": true,
+  "lease": null
+ },
+ {
+  "box_host": "10.10.0.56",
+  "coder_pool": "coders-c",
+  "drained": false,
+  "lease": {
+   "dispatched_at": "2026-11-29T02:06:56.906302+00:00",
+   "issue_number": 285,
+   "repo": "owner/repo-a",
+   "run_id": "01M8JGWBW4Q5X6ECA21YKGY2N7",
+   "target_kind": "issue"
+  }
+ }
+]

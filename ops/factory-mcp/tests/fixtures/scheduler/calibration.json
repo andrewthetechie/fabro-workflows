@@ -1,0 +1,111 @@
+{
+ "counts": {
+  "jobs": 1097,
+  "with_verdict": 1076
+ },
+ "matrix": {
+  "already_done": {
+   "failed": 1,
+   "held_architecture": 1,
+   "merged": 1,
+   "noop": 13,
+   "stuck": 2
+  },
+  "blocked": {
+   "failed": 2,
+   "held": 1,
+   "returned": 2,
+   "stuck": 5
+  },
+  "contradiction": {
+   "held": 1,
+   "returned": 1
+  }
+ },
+ "ready_unproductive": 58,
+ "rows": [
+  {
+   "body_changed": false,
+   "finished_at": "2026-11-29T01:24:33.504606+00:00",
+   "issue_number": 284,
+   "job_id": 1894,
+   "main_sha": "4961b5120f82",
+   "outcome_class": "merged",
+   "pr_number": 305,
+   "pr_reason": null,
+   "raw_verdict": "ready",
+   "repo": "owner/repo-a",
+   "run_id": "01M8HGSWM88D9J9F10P01NYPEM",
+   "state": "done",
+   "terminal_node": "report_merged",
+   "verdict": "ready"
+  },
+  {
+   "body_changed": false,
+   "finished_at": "2026-11-28T19:05:08.402759+00:00",
+   "issue_number": 2407,
+   "job_id": 1892,
+   "main_sha": "9ca9e8556bf5",
+   "outcome_class": "merged",
+   "pr_number": 2430,
+   "pr_reason": null,
+   "raw_verdict": "ready",
+   "repo": "owner/repo-e",
+   "run_id": "01M8H5S0Q5BWVJAX23Q24J4QTD",
+   "state": "done",
+   "terminal_node": "report_merged",
+   "verdict": "ready"
+  },
+  {
+   "body_changed": false,
+   "finished_at": "2026-11-28T15:50:43.302826+00:00",
+   "issue_number": 2406,
+   "job_id": 1890,
+   "main_sha": "5194cbf17300",
+   "outcome_class": "merged",
+   "pr_number": 2429,
+   "pr_reason": null,
+   "raw_verdict": "ready",
+   "repo": "owner/repo-e",
+   "run_id": "01M8GR84V83DTAAW7MK44EF025",
+   "state": "done",
+   "terminal_node": "report_merged",
+   "verdict": "ready"
+  }
+ ],
+ "verdicts": [
+  {
+   "agrees": 13,
+   "by_class": {
+    "failed": 1,
+    "held_architecture": 1,
+    "merged": 1,
+    "noop": 13,
+    "stuck": 2
+   },
+   "comparable": 18,
+   "runs": 18,
+   "verdict": "already_done"
+  },
+  {
+   "by_class": {
+    "failed": 2,
+    "held": 1,
+    "returned": 2,
+    "stuck": 5
+   },
+   "runs": 10,
+   "verdict": "blocked"
+  },
+  {
+   "agrees": 1,
+   "by_class": {
+    "held": 1,
+    "returned": 1
+   },
+   "comparable": 2,
+   "runs": 2,
+   "verdict": "contradiction"
+  }
+ ]
+}

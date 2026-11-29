@@ -1,0 +1,15 @@
+{
+ "failover_rate": 0.0,
+ "failovers": 0,
+ "miss_rate": 0.0,
+ "reviews": 18,
+ "reviews_missed": 0,
+ "runs": 6,
+ "terra": 0,
+ "visits": 92,
+ "window": {
+  "from": "2026-11-28T08:25:20.677557+00:00",
+  "hours": 24,
+  "to": "2026-11-29T08:25:20.677557+00:00"
+ }
+}

@@ -1,0 +1,42 @@
+[
+ {
+  "first_seen": "2026-11-29T02:05:55.652166+00:00",
+  "labels": [
+   "agent",
+   "priority"
+  ],
+  "number": 1517,
+  "override_rank": null,
+  "repo": "owner/repo-f",
+  "repo_priority": 20,
+  "title": "Title A",
+  "waited_seconds": 22765.4
+ },
+ {
+  "first_seen": "2026-11-28T03:47:00.333703+00:00",
+  "labels": [
+   "agent",
+   "architecture"
+  ],
+  "number": 299,
+  "override_rank": null,
+  "repo": "owner/repo-a",
+  "repo_priority": 40,
+  "title": "Title B",
+  "waited_seconds": 103100.7
+ },
+ {
+  "first_seen": "2026-11-28T03:47:00.333703+00:00",
+  "labels": [
+   "agent",
+   "architecture",
+   "fast-path"
+  ],
+  "number": 302,
+  "override_rank": null,
+  "repo": "owner/repo-a",
+  "repo_priority": 40,
+  "title": "Title C",
+  "waited_seconds": 103100.7
+ }
+]

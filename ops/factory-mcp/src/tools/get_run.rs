@@ -320,6 +320,37 @@ mod tests {
                 }),
             }
         }
+
+        fn queue(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/queue")
+        }
+
+        fn pools(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/pools")
+        }
+
+        fn box_health(&self, _: u32) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/box-health")
+        }
+
+        fn health(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /health")
+        }
+
+        fn calibration(&self) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/background/calibration")
+        }
+
+        fn scorecard(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/scorecard")
+        }
+
+        fn scorecard_workflows(
+            &self,
+            _: &[(&str, String)],
+        ) -> Result<(u16, String), UpstreamError> {
+            unreachable!("get_run never calls /api/scorecard/workflows")
+        }
     }
 
     /// The fabro stub: canned answers for the run record and the stage list.

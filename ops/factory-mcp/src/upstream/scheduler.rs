@@ -1,5 +1,7 @@
-//! The scheduler client (task 05): typed structs for the C1 `/api/history`
-//! row and the C2 `/api/history/{run_id}` body, and the two GETs.
+//! The scheduler client (tasks 05 and 07): typed structs for the C1
+//! `/api/history` row, the C2 `/api/history/{run_id}` body, the `/api/queue`
+//! item, the `/api/pools` row, the `/health` document and the calibration
+//! summary, and the GETs that read them.
 //!
 //! Every field a tool reads is a required key — a missing one is
 //! `upstream_unavailable` naming the route and the field (C9) — while a `null`
@@ -12,10 +14,19 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Upstream, UpstreamError, encode_segment, nullable, shape_error};
+use super::{Upstream, UpstreamError, encode_segment, nullable, parse_json, shape_error,
+            unexpected_status};
+use crate::result::ToolError;
 
 pub const ROUTE_HISTORY: &str = "GET /api/history";
 pub const ROUTE_HISTORY_RUN: &str = "GET /api/history/{run_id}";
+pub const ROUTE_QUEUE: &str = "GET /api/queue";
+pub const ROUTE_POOLS: &str = "GET /api/pools";
+pub const ROUTE_BOX_HEALTH: &str = "GET /api/box-health";
+pub const ROUTE_HEALTH: &str = "GET /health";
+pub const ROUTE_CALIBRATION: &str = "GET /api/background/calibration";
+pub const ROUTE_SCORECARD: &str = "GET /api/scorecard";
+pub const ROUTE_SCORECARD_WORKFLOWS: &str = "GET /api/scorecard/workflows";
 
 /// One `/api/history` row (C1, F1). Serialized back in this field order, which
 /// is C10's `list_runs` row order; `kind` is renamed to `outcome` (O9) and
@@ -128,13 +139,154 @@ pub fn parse_run_detail(body: &str) -> Result<RunDetail, UpstreamError> {
     serde_json::from_str(body).map_err(|error| shape_error(ROUTE_HISTORY_RUN, &error))
 }
 
-/// The two scheduler routes these tools read, as a trait so a test's stub can
+/// One `/api/queue` item (F3, C3). `rank_tier` is `None` when the key is
+/// absent or `null`: the deployed scheduler predates task 01 (task 12
+/// deploys), and `get_queue` turns that into its own `upstream_unavailable`
+/// naming the tier, so it is the one field not enforced by serde here.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct QueueItem {
+    pub repo: String,
+    pub number: i64,
+    pub title: String,
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub rank_tier: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub waited_seconds: Option<f64>,
+    #[serde(deserialize_with = "nullable")]
+    pub override_rank: Option<i64>,
+    pub repo_priority: i64,
+}
+
+/// The items of one `/api/queue` answer, or the C9 shape error.
+pub fn parse_queue_items(body: &str) -> Result<Vec<QueueItem>, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(ROUTE_QUEUE, &error))
+}
+
+/// One pool's lease, as `/api/pools` publishes it (F6). Passed through whole:
+/// it is small and every field is one an operator acts on.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Lease {
+    pub repo: String,
+    pub issue_number: i64,
+    pub run_id: String,
+    pub dispatched_at: String,
+    pub target_kind: String,
+}
+
+/// One `/api/pools` row (F6). `box_host` is required but nullable: a pool
+/// whose `box_health` config names no URL groups under `"host": null` (C10).
+#[derive(Clone, Debug, Deserialize)]
+pub struct PoolRow {
+    pub coder_pool: String,
+    pub drained: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub lease: Option<Lease>,
+    #[serde(deserialize_with = "nullable")]
+    pub box_host: Option<String>,
+}
+
+/// The rows of one `/api/pools` answer, or the C9 shape error.
+pub fn parse_pool_rows(body: &str) -> Result<Vec<PoolRow>, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(ROUTE_POOLS, &error))
+}
+
+/// The `/health` document (F5), the fields `get_scheduler` and the C6 pool
+/// rule read. `peak_hours`, `background.jobs` and `disk` pass through whole;
+/// `disk` is required but nullable — the route publishes `null` when no disk
+/// gate is configured, and the result keeps that `null` (C8).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Health {
+    pub status: String,
+    pub repos: Vec<HealthRepo>,
+    pub coder_pools: Vec<String>,
+    pub github: HealthConfigured,
+    pub fabro: HealthConfigured,
+    pub starvation_ceiling_seconds: i64,
+    pub peak_hours: Value,
+    pub background: HealthBackground,
+    #[serde(deserialize_with = "nullable")]
+    pub disk: Option<Value>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct HealthRepo {
+    pub name: String,
+    pub priority: i64,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct HealthConfigured {
+    pub configured: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct HealthBackground {
+    pub switch: String,
+    pub jobs: Value,
+}
+
+/// One `/health` body, or the C9 shape error.
+pub fn parse_health(body: &str) -> Result<Health, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(ROUTE_HEALTH, &error))
+}
+
+/// C6's pool rule (task 07 step 6; task 09's `set_pool_drain` uses it): the
+/// pool names the scheduler publishes in `/health`'s `coder_pools`, read per
+/// call so a pool the scheduler does not know never reaches a POST.
+pub fn coder_pools<S: SchedulerApi>(api: &S) -> Result<Vec<String>, ToolError> {
+    let (status, body) = api.health().map_err(|error| error.tool_error())?;
+    if status != 200 {
+        return Err(unexpected_status(ROUTE_HEALTH, status, &body));
+    }
+    Ok(parse_health(&body).map_err(|error| error.tool_error())?.coder_pools)
+}
+
+/// The calibration summary `get_scheduler` reads (C10): the confusion matrix,
+/// the job counts and `ready_unproductive`, passed through whole. The rows and
+/// the per-verdict statistics are `get_precheck`'s (task 08), not this tool's.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Calibration {
+    pub matrix: Value,
+    pub counts: Value,
+    pub ready_unproductive: i64,
+}
+
+/// One `/api/background/calibration` body, or the C9 shape error.
+pub fn parse_calibration(body: &str) -> Result<Calibration, UpstreamError> {
+    serde_json::from_str(body).map_err(|error| shape_error(ROUTE_CALIBRATION, &error))
+}
+
+/// A `/api/scorecard` or `/api/scorecard/workflows` body as a loose `Value`:
+/// the scorecard's shape is the scheduler's own (`scorecard.to_json`), and the
+/// tools keep named keys of it rather than modelling it. A non-JSON body is
+/// the C9 shape error. The box-health body is read the same way.
+pub fn parse_scorecard(route: &str, body: &str) -> Result<Value, UpstreamError> {
+    parse_json(route, body)
+}
+
+/// The scheduler routes these tools read, as a trait so a test's stub can
 /// serve the fixture files — no test reaches the network.
 pub trait SchedulerApi {
     /// GET `/api/history` with the C1 filters as (name, value) pairs.
     fn history(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
     /// GET `/api/history/{run_id}`.
     fn history_run(&self, run_id: &str) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/queue`.
+    fn queue(&self) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/pools`.
+    fn pools(&self) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/box-health?hours=`.
+    fn box_health(&self, hours: u32) -> Result<(u16, String), UpstreamError>;
+    /// GET `/health`.
+    fn health(&self) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/background/calibration`.
+    fn calibration(&self) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/scorecard` with the window filters as (name, value) pairs.
+    fn scorecard(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
+    /// GET `/api/scorecard/workflows` with the window filters.
+    fn scorecard_workflows(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError>;
 }
 
 /// The real client. The scheduler's routes have no auth (F7, decision 16).
@@ -157,6 +309,53 @@ impl SchedulerApi for Scheduler {
     fn history_run(&self, run_id: &str) -> Result<(u16, String), UpstreamError> {
         let url = format!("{}/api/history/{}", self.base, encode_segment(run_id));
         self.upstream.get(ROUTE_HISTORY_RUN, &url, None)
+    }
+
+    fn queue(&self) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get(ROUTE_QUEUE, &format!("{}/api/queue", self.base), None)
+    }
+
+    fn pools(&self) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get(ROUTE_POOLS, &format!("{}/api/pools", self.base), None)
+    }
+
+    fn box_health(&self, hours: u32) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get_query(
+            ROUTE_BOX_HEALTH,
+            &format!("{}/api/box-health", self.base),
+            &[("hours", hours.to_string())],
+            None,
+        )
+    }
+
+    fn health(&self) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get(ROUTE_HEALTH, &format!("{}/health", self.base), None)
+    }
+
+    fn calibration(&self) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get(
+            ROUTE_CALIBRATION,
+            &format!("{}/api/background/calibration", self.base),
+            None,
+        )
+    }
+
+    fn scorecard(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get_query(
+            ROUTE_SCORECARD,
+            &format!("{}/api/scorecard", self.base),
+            query,
+            None,
+        )
+    }
+
+    fn scorecard_workflows(&self, query: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+        self.upstream.get_query(
+            ROUTE_SCORECARD_WORKFLOWS,
+            &format!("{}/api/scorecard/workflows", self.base),
+            query,
+            None,
+        )
     }
 }
 
@@ -224,5 +423,120 @@ mod tests {
         let message = error.tool_error().message;
         assert!(message.contains("GET /api/history/{run_id}"), "{message}");
         assert!(message.contains("task_reviews"), "{message}");
+    }
+
+    /// The live `/api/queue` recording (task 07 step 1): the deployed
+    /// scheduler predates task 01, so no item carries `rank_tier` — the parse
+    /// keeps it `None` and `get_queue` turns that into its own error. The
+    /// other fields of the item are the recorded shape.
+    #[test]
+    fn the_queue_live_recording_parses_without_rank_tier() {
+        let items = parse_queue_items(include_str!("../../tests/fixtures/scheduler/queue-live.json"))
+            .expect("the recorded shape parses");
+        assert_eq!(items.len(), 3);
+        for item in &items {
+            assert_eq!(item.rank_tier, None, "the old shape has no rank_tier");
+            assert!(!item.repo.is_empty());
+            assert!(item.number > 0);
+            assert!(!item.title.is_empty());
+            assert!(!item.labels.is_empty());
+            assert!(item.waited_seconds.is_some());
+            assert_eq!(item.override_rank, None, "null stays None");
+        }
+        assert_eq!(items[0].repo, "owner/repo-f");
+        assert_eq!(items[0].repo_priority, 20);
+    }
+
+    #[test]
+    fn the_pools_fixture_parses_leases_and_drains() {
+        let rows = parse_pool_rows(include_str!("../../tests/fixtures/scheduler/pools.json"))
+            .expect("the recorded shape parses");
+        assert_eq!(rows.len(), 3);
+        let lease = rows[0].lease.as_ref().expect("a lease");
+        assert_eq!(lease.repo, "owner/repo-c");
+        assert_eq!(lease.target_kind, "issue");
+        assert!(!rows[0].drained);
+        assert!(rows[1].drained, "one drained pool");
+        assert!(rows[1].lease.is_none(), "null lease stays None");
+        assert_eq!(rows[0].box_host.as_deref(), Some("10.10.0.29"));
+    }
+
+    #[test]
+    fn the_health_fixture_parses() {
+        let health = parse_health(include_str!("../../tests/fixtures/scheduler/health.json"))
+            .expect("the recorded shape parses");
+        assert_eq!(health.status, "ok");
+        assert_eq!(health.coder_pools, ["coders-a", "coders-b", "coders-c", "coders-d"]);
+        assert_eq!(health.repos.len(), 3);
+        assert!(health.repos[0].enabled);
+        assert!(health.github.configured && health.fabro.configured);
+        assert_eq!(health.starvation_ceiling_seconds, 14400);
+        assert_eq!(health.background.switch, "on");
+        assert!(health.disk.is_some(), "the recording has a disk gate");
+        assert!(health.peak_hours.is_object());
+    }
+
+    #[test]
+    fn a_health_without_coder_pools_names_it() {
+        let mut health: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/scheduler/health.json"
+        ))
+        .expect("fixture");
+        health.as_object_mut().expect("object").remove("coder_pools");
+        let error = parse_health(&health.to_string()).expect_err("coder_pools is required");
+        let message = error.tool_error().message;
+        assert!(message.contains("GET /health"), "{message}");
+        assert!(message.contains("coder_pools"), "{message}");
+    }
+
+    #[test]
+    fn the_calibration_fixture_parses() {
+        let calibration =
+            parse_calibration(include_str!("../../tests/fixtures/scheduler/calibration.json"))
+                .expect("the recorded shape parses");
+        assert!(calibration.matrix.is_object());
+        assert!(calibration.counts.is_object());
+        assert_eq!(calibration.ready_unproductive, 58);
+    }
+
+    /// The C6 pool rule's source (task 07 step 6): `coder_pools` reads the
+    /// names from `/health` per call, and a missing key is the C9 shape error.
+    #[test]
+    fn coder_pools_reads_the_health_document() {
+        struct Stub;
+        impl SchedulerApi for Stub {
+            fn history(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn history_run(&self, _: &str) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn queue(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn pools(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn box_health(&self, _: u32) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn health(&self) -> Result<(u16, String), UpstreamError> {
+                Ok((200, include_str!("../../tests/fixtures/scheduler/health.json").to_string()))
+            }
+            fn calibration(&self) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn scorecard(&self, _: &[(&str, String)]) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+            fn scorecard_workflows(
+                &self,
+                _: &[(&str, String)],
+            ) -> Result<(u16, String), UpstreamError> {
+                unreachable!()
+            }
+        }
+        let pools = coder_pools(&Stub).expect("the fixture's pools");
+        assert_eq!(pools, ["coders-a", "coders-b", "coders-c", "coders-d"]);
     }
 }

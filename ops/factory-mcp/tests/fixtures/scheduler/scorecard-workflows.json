@@ -1,0 +1,837 @@
+{
+ "arms": [
+  {
+   "exhausted_runs": 3,
+   "lease_hours": 234.3948838888889,
+   "lease_hours_per_merge": 6.010125227920228,
+   "merge_rate": 0.6,
+   "merge_se": 0.060764362025019995,
+   "quality_mean": 0.3333333333333333,
+   "quality_n": 3,
+   "quality_sd": 0.5773502691896258,
+   "refuter_mean": 0.3333333333333333,
+   "refuter_n": 3,
+   "refuter_sd": 0.5773502691896258,
+   "runs": 65,
+   "workflow": "ralph",
+   "zero_touch": 39
+  },
+  {
+   "exhausted_runs": 0,
+   "lease_hours": 16.325334166666668,
+   "lease_hours_per_merge": 5.441778055555556,
+   "merge_rate": 0.75,
+   "merge_se": 0.21650635094610965,
+   "quality_mean": 0.3333333333333333,
+   "quality_n": 3,
+   "quality_sd": 0.5773502691896258,
+   "refuter_mean": 0.3333333333333333,
+   "refuter_n": 3,
+   "refuter_sd": 0.5773502691896258,
+   "runs": 4,
+   "workflow": "ralph-v2",
+   "zero_touch": 3
+  }
+ ],
+ "ralph": {
+  "iterations": {
+   "count": 65,
+   "p50": 3.0,
+   "p90": 5.0
+  },
+  "post_iterations": 18,
+  "queued_handoffs": 0,
+  "refute_cache_read_tokens": 30573251,
+  "refute_input_tokens": 17589,
+  "refute_output_tokens": 428576,
+  "refute_visits": {
+   "count": 65,
+   "p50": 1.0,
+   "p90": 2.0
+  },
+  "runs": 65,
+  "runs_exhausted": 3,
+  "tasks_by_source": {
+   "ci": 14,
+   "final_fix": 2,
+   "local_review": 2,
+   "plan": 175,
+   "refute": 15,
+   "review": 4
+  }
+ },
+ "strata": [
+  {
+   "box_hours": 21.838631666666668,
+   "box_hours_per_merge": 3.6397719444444445,
+   "coder_pool": "coders-a",
+   "merged": 6,
+   "prs": 7,
+   "repo": "owner/repo-a",
+   "runs": 7,
+   "workflow": "ralph"
+  },
+  {
+   "box_hours": 0.47200694444444447,
+   "box_hours_per_merge": 0.47200694444444447,
+   "coder_pool": "coders-c",
+   "merged": 1,
+   "prs": 1,
+   "repo": "owner/repo-a",
+   "runs": 1,
+   "workflow": "backlog"
+  },
+  {
+   "box_hours": 44.21166916666667,
+   "box_hours_per_merge": 4.4211669166666665,
+   "coder_pool": "coders-c",
+   "merged": 10,
+   "prs": 13,
+   "repo": "owner/repo-a",
+   "runs": 16,
+   "workflow": "ralph"
+  }
+ ],
+ "task_reviews": {
+  "blocked": 0,
+  "box_minutes": {
+   "iterate_t1": 73.72242916666667,
+   "task_plan": 33.259233333333334,
+   "task_refute": 23.756045833333335,
+   "task_review": 18.643316666666667
+  },
+  "disputes": 0,
+  "edges_covered": 42,
+  "edges_planned": 49,
+  "misses": 0,
+  "ms": {
+   "count": 11,
+   "p50": 14.799333333333333,
+   "p90": 20.568483333333333
+  },
+  "plan_types": {
+   "fallback": 2,
+   "planned": 10
+  },
+  "refute_served": {
+   "box": 11,
+   "fallback": 0,
+   "missed": 0
+  },
+  "rejection_rate": {
+   "1": 0.0
+  },
+  "review_served": {
+   "box": 11,
+   "fallback": 0,
+   "missed": 0
+  },
+  "reviews": 11,
+  "verdicts": {
+   "pass": 11
+  },
+  "withdrawals": 0
+ },
+ "trial": {
+  "guardrail": 0.9054350532124693,
+  "lease_stop": false,
+  "merge_diff": 0.15000000000000002,
+  "merge_se": 0.22487175832529013,
+  "merge_stop": false,
+  "merge_verdict": "unclear",
+  "miss_stop": false,
+  "quality_diff": 0.0,
+  "quality_se": 0.47140452079103173,
+  "quality_verdict": "unclear"
+ },
+ "window": {
+  "from": "2026-11-23T00:00:00+00:00",
+  "to": "2026-11-30T00:00:00+00:00"
+ },
+ "workflows": {
+  "backlog": {
+   "architecture_merge_rate": 1.0,
+   "architecture_merged_workflow": 1,
+   "architecture_prs": 1,
+   "box_hours": 2.599819722222222,
+   "box_hours_per_merge": 1.299909861111111,
+   "closed": 0,
+   "end": "2026-11-30T00:00:00+00:00",
+   "endings": {
+    "PR opened": 3
+   },
+   "failovers": [],
+   "final_validation": {
+    "reached": 3,
+    "red_rate": 0.0,
+    "routes": {
+     "pr": 3
+    },
+    "unrouted": 0
+   },
+   "held": {
+    "refuter": 1
+   },
+   "hosted_cost_usd": 0.0,
+   "hosted_tokens": 5883866,
+   "lease_hours": {
+    "hosted agents": 0.07851555555555556,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.6972633333333332,
+    "other commands": 0.4691027777777778,
+    "overhead": 0.01166611111111111,
+    "validate": 0.1692136111111111,
+    "writing code": 1.1740583333333334
+   },
+   "lease_hours_summarized": 2.599819722222222,
+   "lease_share": {
+    "hosted agents": 0.030200384620685774,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.26819680125256545,
+    "other commands": 0.18043665634508207,
+    "overhead": 0.004487276949010674,
+    "validate": 0.06508667107366739,
+    "writing code": 0.45159220975898867
+   },
+   "merge_rate": 0.6666666666666666,
+   "merged_operator": 1,
+   "merged_workflow": 2,
+   "models": [
+    {
+     "cache_read_tokens": 11622190,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 178491,
+     "local": true,
+     "model_id": "coders-c",
+     "output_tokens": 97531,
+     "provider": "box-b",
+     "runs": 3,
+     "share": 0.6691125750320069,
+     "stages": 3,
+     "total_tokens": 11898212
+    },
+    {
+     "cache_read_tokens": 3277056,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 319553,
+     "local": false,
+     "model_id": "glm-5.3",
+     "output_tokens": 60806,
+     "provider": "zai",
+     "runs": 3,
+     "share": 0.2056798423671294,
+     "stages": 6,
+     "total_tokens": 3657415
+    },
+    {
+     "cache_read_tokens": 1190912,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 220911,
+     "local": false,
+     "model_id": "glm-5.3-flash",
+     "output_tokens": 42324,
+     "provider": "zai",
+     "runs": 3,
+     "share": 0.08177598816066378,
+     "stages": 6,
+     "total_tokens": 1454147
+    }
+   ],
+   "models_runs": 3,
+   "no_pr": [],
+   "open": 0,
+   "operator_commit_prs": 0,
+   "operator_commit_rate": 0.0,
+   "operator_commits": 0,
+   "other_merge_rate": 0.5,
+   "other_merged_workflow": 1,
+   "other_prs": 2,
+   "prs": 3,
+   "refute": {
+    "first_ci_credited": 7,
+    "first_ci_credited_runs": 3,
+    "first_fail_defects": 0,
+    "first_fail_not_met": 0,
+    "first_fail_other_unknown": 0,
+    "first_fail_unknown": 0,
+    "first_fail_unverifiable_only": 1,
+    "first_invalid": 0,
+    "first_pass": 2,
+    "fix_cleared": 0,
+    "fix_turns": 0,
+    "hygiene_cleared": 0,
+    "hygiene_runs": 2,
+    "hygiene_tampering": 0,
+    "hygiene_unsure": 0,
+    "ruled_merge_runs": [],
+    "ruled_merges": 0,
+    "runs": 3
+   },
+   "repos": [
+    {
+     "box_hours": 2.1278127777777778,
+     "merged_workflow": 1,
+     "prs": 2,
+     "repo": "owner/repo-e",
+     "runs": 2
+    },
+    {
+     "box_hours": 0.47200694444444447,
+     "merged_workflow": 1,
+     "prs": 1,
+     "repo": "owner/repo-a",
+     "runs": 1
+    }
+   ],
+   "runs": 3,
+   "runs_summarized": 3,
+   "sharpen_applied": 0,
+   "sharpen_merged": 0,
+   "sharpen_prs": 0,
+   "sharpen_unapplied": 0,
+   "start": "2026-11-23T00:00:00+00:00",
+   "task_validation": {
+    "all_minutes": {
+     "count": 3,
+     "p50": 4.310066666666667,
+     "p90": 4.56792
+    },
+    "by_mode": {
+     "scoped": 3
+    },
+    "full_reasons": {},
+    "mode_minutes": {
+     "scoped": {
+      "count": 3,
+      "p50": 4.310066666666667,
+      "p90": 4.56792
+     }
+    },
+    "red": {},
+    "unchecked": 0,
+    "untested": 2,
+    "visits": 3
+   },
+   "time_to_merge_hours": {
+    "architecture": {
+     "count": 1,
+     "p50": 5.810833333333333,
+     "p90": 5.810833333333333
+    },
+    "other": {
+     "count": 2,
+     "p50": 24.88111111111111,
+     "p90": 44.510666666666665
+    }
+   },
+   "timeouts": {},
+   "unknown": 0,
+   "workflow_runs": {
+    "backlog": 3
+   }
+  },
+  "ralph": {
+   "architecture_merge_rate": 0.8095238095238095,
+   "architecture_merged_workflow": 17,
+   "architecture_prs": 21,
+   "box_hours": 234.3948838888889,
+   "box_hours_per_merge": 6.010125227920228,
+   "closed": 1,
+   "end": "2026-11-30T00:00:00+00:00",
+   "endings": {
+    "PR opened": 54,
+    "cancelled": 6,
+    "no PR": 5
+   },
+   "failovers": [
+    {
+     "error_kind": "quota_exceeded",
+     "from_model": "kimi/kimi-k3",
+     "node": "spec",
+     "runs": 53,
+     "to_model": "zai/glm-5.3-flash"
+    },
+    {
+     "error_kind": "quota_exceeded",
+     "from_model": "kimi/kimi-k3",
+     "node": "standards",
+     "runs": 53,
+     "to_model": "zai/glm-5.3-flash"
+    },
+    {
+     "error_kind": "quota_exceeded",
+     "from_model": "kimi/kimi-k3",
+     "node": "plan",
+     "runs": 32,
+     "to_model": "zai/glm-5.3-flash"
+    }
+   ],
+   "final_validation": {
+    "reached": 55,
+    "red_rate": 0.03636363636363636,
+    "routes": {
+     "fix": 2,
+     "pr": 53
+    },
+    "unrouted": 0
+   },
+   "held": {
+    "CI": 3,
+    "diff hygiene": 6,
+    "no report": 1,
+    "refuter": 5
+   },
+   "hosted_cost_usd": 0.0,
+   "hosted_tokens": 223608132,
+   "lease_hours": {
+    "hosted agents": 17.90707861111111,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.0,
+    "other commands": 37.949241388888815,
+    "overhead": 0.5966269444444445,
+    "validate": 0.0,
+    "writing code": 177.94193694444456
+   },
+   "lease_hours_summarized": 234.3948838888889,
+   "lease_share": {
+    "hosted agents": 0.07639705403979581,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.0,
+    "other commands": 0.16190302774218415,
+    "overhead": 0.0025453923504886134,
+    "validate": 0.0,
+    "writing code": 0.7591545258675315
+   },
+   "merge_rate": 0.7222222222222222,
+   "merged_operator": 14,
+   "merged_workflow": 39,
+   "models": [
+    {
+     "cache_read_tokens": 1199652122,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 17649509,
+     "local": true,
+     "model_id": "coders-a",
+     "output_tokens": 11312409,
+     "provider": "box-a",
+     "runs": 28,
+     "share": 0.47915371591359174,
+     "stages": 251,
+     "total_tokens": 1228614040
+    },
+    {
+     "cache_read_tokens": 1086008016,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 16243167,
+     "local": true,
+     "model_id": "coders-c",
+     "output_tokens": 9660031,
+     "provider": "box-b",
+     "runs": 33,
+     "share": 0.43364016087110063,
+     "stages": 273,
+     "total_tokens": 1111911214
+    },
+    {
+     "cache_read_tokens": 163294464,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 14759234,
+     "local": false,
+     "model_id": "glm-5.3-flash",
+     "output_tokens": 3595974,
+     "provider": "zai",
+     "runs": 57,
+     "share": 0.07084252051464845,
+     "stages": 182,
+     "total_tokens": 181649672
+    }
+   ],
+   "models_runs": 65,
+   "no_pr": [
+    {
+     "box_hours": 4.800199444444445,
+     "runs": 2,
+     "terminal_node": "mark_stuck"
+    },
+    {
+     "box_hours": 2.482041388888889,
+     "runs": 1,
+     "terminal_node": "final_check"
+    },
+    {
+     "box_hours": 1.5760844444444444,
+     "runs": 1,
+     "terminal_node": "check"
+    }
+   ],
+   "open": 0,
+   "operator_commit_prs": 0,
+   "operator_commit_rate": 0.0,
+   "operator_commits": 0,
+   "other_merge_rate": 0.6666666666666666,
+   "other_merged_workflow": 22,
+   "other_prs": 33,
+   "prs": 54,
+   "refute": {
+    "first_ci_credited": 119,
+    "first_ci_credited_runs": 55,
+    "first_fail_defects": 4,
+    "first_fail_not_met": 8,
+    "first_fail_other_unknown": 0,
+    "first_fail_unknown": 0,
+    "first_fail_unverifiable_only": 1,
+    "first_invalid": 0,
+    "first_pass": 42,
+    "fix_cleared": 7,
+    "fix_turns": 11,
+    "hygiene_cleared": 47,
+    "hygiene_runs": 35,
+    "hygiene_tampering": 1,
+    "hygiene_unsure": 2,
+    "ruled_merge_runs": [
+     {
+      "cleared": 6,
+      "pr_number": 3249,
+      "repo": "owner/repo-c",
+      "run_id": "01M8FJEDYD645HC2AXBJ5NWT4D",
+      "url": "https://github.com/owner/repo-c/pull/3249"
+     },
+     {
+      "cleared": 1,
+      "pr_number": 2409,
+      "repo": "owner/repo-e",
+      "run_id": "01M89RYBE4K5GYC2N47XGNC7E5",
+      "url": "https://github.com/owner/repo-e/pull/2409"
+     }
+    ],
+    "ruled_merges": 8,
+    "runs": 55
+   },
+   "repos": [
+    {
+     "box_hours": 86.52413999999999,
+     "merged_workflow": 1,
+     "prs": 9,
+     "repo": "owner/repo-c",
+     "runs": 10
+    },
+    {
+     "box_hours": 81.82044305555557,
+     "merged_workflow": 22,
+     "prs": 25,
+     "repo": "owner/repo-e",
+     "runs": 32
+    },
+    {
+     "box_hours": 66.05030083333334,
+     "merged_workflow": 16,
+     "prs": 20,
+     "repo": "owner/repo-a",
+     "runs": 23
+    }
+   ],
+   "runs": 65,
+   "runs_summarized": 65,
+   "sharpen_applied": 0,
+   "sharpen_merged": 0,
+   "sharpen_prs": 0,
+   "sharpen_unapplied": 0,
+   "start": "2026-11-23T00:00:00+00:00",
+   "task_validation": {
+    "all_minutes": {
+     "count": 200,
+     "p50": 4.363858333333333,
+     "p90": 8.494666666666655
+    },
+    "by_mode": {
+     "full": 54,
+     "legacy": 1,
+     "scoped": 145
+    },
+    "full_reasons": {
+     "deleted": 2,
+     "final_fix": 2,
+     "full_glob": 15,
+     "too_many_tests": 34,
+     "unowned_test": 1
+    },
+    "mode_minutes": {
+     "full": {
+      "count": 54,
+      "p50": 7.661433333333333,
+      "p90": 11.16268
+     },
+     "legacy": {
+      "count": 1,
+      "p50": 2.1997666666666666,
+      "p90": 2.1997666666666666
+     },
+     "scoped": {
+      "count": 145,
+      "p50": 1.6430166666666666,
+      "p90": 4.680433333333333
+     }
+    },
+    "red": {
+     "full": 1,
+     "legacy": 1,
+     "scoped": 1
+    },
+    "unchecked": 14,
+    "untested": 126,
+    "visits": 200
+   },
+   "time_to_merge_hours": {
+    "architecture": {
+     "count": 21,
+     "p50": 0.2136111111111111,
+     "p90": 4.972222222222222
+    },
+    "other": {
+     "count": 32,
+     "p50": 0.4718055555555556,
+     "p90": 3.297555555555556
+    }
+   },
+   "timeouts": {
+    "iterate_t1": 5,
+    "local_spec": 5,
+    "local_standards": 6,
+    "plan_review": 14
+   },
+   "unknown": 0,
+   "workflow_runs": {
+    "ralph": 65
+   }
+  },
+  "ralph-v2": {
+   "architecture_merge_rate": 1.0,
+   "architecture_merged_workflow": 1,
+   "architecture_prs": 1,
+   "box_hours": 16.325334166666668,
+   "box_hours_per_merge": 5.441778055555556,
+   "closed": 0,
+   "end": "2026-11-30T00:00:00+00:00",
+   "endings": {
+    "PR opened": 3,
+    "no PR": 1
+   },
+   "failovers": [],
+   "final_validation": {
+    "reached": 4,
+    "red_rate": 0.25,
+    "routes": {
+     "fix": 1,
+     "pr": 3
+    },
+    "unrouted": 0
+   },
+   "held": {},
+   "hosted_cost_usd": 0.0,
+   "hosted_tokens": 12147744,
+   "lease_hours": {
+    "hosted agents": 1.0583158333333333,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.0,
+    "other commands": 2.501165833333334,
+    "overhead": 0.03888027777777778,
+    "validate": 0.0,
+    "writing code": 12.72697222222222
+   },
+   "lease_hours_summarized": 16.325334166666668,
+   "lease_share": {
+    "hosted agents": 0.06482659543314095,
+    "human gates": 0.0,
+    "improve": 0.0,
+    "merge phase": 0.0,
+    "other commands": 0.15320763469823823,
+    "overhead": 0.0023815915423749277,
+    "validate": 0.0,
+    "writing code": 0.7795841783262457
+   },
+   "merge_rate": 1.0,
+   "merged_operator": 0,
+   "merged_workflow": 3,
+   "models": [
+    {
+     "cache_read_tokens": 117155731,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 3226722,
+     "local": true,
+     "model_id": "coders-c",
+     "output_tokens": 1685370,
+     "provider": "box-b",
+     "runs": 4,
+     "share": 0.9094907969952547,
+     "stages": 76,
+     "total_tokens": 122067823
+    },
+    {
+     "cache_read_tokens": 9797632,
+     "cache_write_tokens": 0,
+     "cost_usd": null,
+     "input_tokens": 750616,
+     "local": false,
+     "model_id": "glm-5.3",
+     "output_tokens": 268377,
+     "provider": "zai",
+     "runs": 3,
+     "share": 0.08059143392807781,
+     "stages": 10,
+     "total_tokens": 10816625
+    },
+    {
+     "cache_read_tokens": 1055782,
+     "cache_write_tokens": 249666,
+     "cost_usd": null,
+     "input_tokens": 102,
+     "local": false,
+     "model_id": "gpt-6-luna",
+     "output_tokens": 25569,
+     "provider": "openai",
+     "runs": 3,
+     "share": 0.009917769076667537,
+     "stages": 5,
+     "total_tokens": 1331119
+    }
+   ],
+   "models_runs": 4,
+   "no_pr": [
+    {
+     "box_hours": 3.0523966666666666,
+     "runs": 1,
+     "terminal_node": "return_to_triage"
+    }
+   ],
+   "open": 0,
+   "operator_commit_prs": 0,
+   "operator_commit_rate": 0.0,
+   "operator_commits": 0,
+   "other_merge_rate": 1.0,
+   "other_merged_workflow": 2,
+   "other_prs": 2,
+   "prs": 3,
+   "refute": {
+    "first_ci_credited": 7,
+    "first_ci_credited_runs": 3,
+    "first_fail_defects": 1,
+    "first_fail_not_met": 0,
+    "first_fail_other_unknown": 0,
+    "first_fail_unknown": 0,
+    "first_fail_unverifiable_only": 0,
+    "first_invalid": 0,
+    "first_pass": 2,
+    "fix_cleared": 1,
+    "fix_turns": 1,
+    "hygiene_cleared": 3,
+    "hygiene_runs": 3,
+    "hygiene_tampering": 0,
+    "hygiene_unsure": 0,
+    "ruled_merge_runs": [
+     {
+      "cleared": 3,
+      "pr_number": 2429,
+      "repo": "owner/repo-e",
+      "run_id": "01M8GR84V83DTAAW7MK44EF025",
+      "url": "https://github.com/owner/repo-e/pull/2429"
+     }
+    ],
+    "ruled_merges": 1,
+    "runs": 3
+   },
+   "repos": [
+    {
+     "box_hours": 6.9051277777777775,
+     "merged_workflow": 1,
+     "prs": 1,
+     "repo": "owner/repo-a",
+     "runs": 1
+    },
+    {
+     "box_hours": 5.485404444444445,
+     "merged_workflow": 1,
+     "prs": 1,
+     "repo": "owner/repo-f",
+     "runs": 2
+    },
+    {
+     "box_hours": 3.9348019444444446,
+     "merged_workflow": 1,
+     "prs": 1,
+     "repo": "owner/repo-e",
+     "runs": 1
+    }
+   ],
+   "runs": 4,
+   "runs_summarized": 4,
+   "sharpen_applied": 0,
+   "sharpen_merged": 0,
+   "sharpen_prs": 0,
+   "sharpen_unapplied": 0,
+   "start": "2026-11-23T00:00:00+00:00",
+   "task_validation": {
+    "all_minutes": {
+     "count": 13,
+     "p50": 4.656583333333334,
+     "p90": 6.798400000000002
+    },
+    "by_mode": {
+     "full": 4,
+     "scoped": 9
+    },
+    "full_reasons": {
+     "final_fix": 1,
+     "full_glob": 1,
+     "too_many_tests": 2
+    },
+    "mode_minutes": {
+     "full": {
+      "count": 4,
+      "p50": 5.5163166666666665,
+      "p90": 7.295085
+     },
+     "scoped": {
+      "count": 9,
+      "p50": 4.656583333333334,
+      "p90": 4.792773333333334
+     }
+    },
+    "red": {
+     "full": 1
+    },
+    "unchecked": 2,
+    "untested": 4,
+    "visits": 13
+   },
+   "time_to_merge_hours": {
+    "architecture": {
+     "count": 1,
+     "p50": 0.19527777777777777,
+     "p90": 0.19527777777777777
+    },
+    "other": {
+     "count": 2,
+     "p50": 0.2376388888888889,
+     "p90": 0.25130555555555556
+    }
+   },
+   "timeouts": {},
+   "unknown": 0,
+   "workflow_runs": {
+    "ralph-v2": 4
+   }
+  }
+ }
+}

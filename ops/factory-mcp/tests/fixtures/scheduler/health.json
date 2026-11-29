@@ -1,0 +1,66 @@
+{
+ "background": {
+  "jobs": {
+   "done": 1836,
+   "skipped": 61
+  },
+  "switch": "on"
+ },
+ "coder_pools": [
+  "coders-a",
+  "coders-b",
+  "coders-c",
+  "coders-d"
+ ],
+ "disk": {
+  "error": null,
+  "free_gb": 559.2,
+  "gated": false,
+  "hysteresis_gb": 10,
+  "min_free_gb": 50,
+  "path": "/fabro-storage",
+  "paths": [
+   "/fabro-storage",
+   "/tmp"
+  ]
+ },
+ "fabro": {
+  "configured": true
+ },
+ "github": {
+  "configured": true,
+  "poll_seconds": 60
+ },
+ "peak_hours": {
+  "blocking": false,
+  "configured": true,
+  "in_block": false,
+  "lead_minutes": 15,
+  "next_block": "2026-11-30T05:45:00+00:00",
+  "override": false,
+  "spec": "mon-fri 14:00-18:00 +08:00",
+  "until": null
+ },
+ "repos": [
+  {
+   "enabled": true,
+   "environment_id": "ts",
+   "name": "owner/repo-e",
+   "priority": 10
+  },
+  {
+   "enabled": true,
+   "environment_id": "rust-node",
+   "name": "owner/repo-f",
+   "priority": 20
+  },
+  {
+   "enabled": true,
+   "environment_id": "python-node",
+   "name": "owner/repo-c",
+   "priority": 30
+  }
+ ],
+ "starvation_ceiling_seconds": 14400,
+ "status": "ok"
+}
