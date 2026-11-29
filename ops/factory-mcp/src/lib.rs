@@ -6,6 +6,7 @@
 //! integration tests drive the real server on `127.0.0.1:0`.
 
 pub mod auth;
+pub mod catalogue;
 pub mod config;
 pub mod inputs;
 pub mod result;
@@ -111,6 +112,11 @@ async fn health() -> Json<Value> {
 
 /// `serve` (C4): bind `0.0.0.0:<port>` and run until the process ends.
 pub async fn serve(config: Config) -> std::io::Result<()> {
+    // C11: the embedded catalogue is parsed once, at startup, so a corrupt
+    // embed fails here rather than in the first get_factory_map call.
+    if let Err(error) = catalogue::init() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error));
+    }
     let port = config.port;
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).await?;
     eprintln!("factory-mcp: listening on 0.0.0.0:{port} (MCP at /mcp, health at /health)");

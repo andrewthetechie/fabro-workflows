@@ -65,16 +65,22 @@ esac
 say "python3.11 ops/fabro-io-manifest.py check"
 "$PY" ops/fabro-io-manifest.py check
 
-# 3. Every enabled provider must resolve to the openai Agent profile (ADR 0017),
+# 3. The factory catalogue (C11, ADR 0035) is generated, never hand-edited: the crate
+#    embeds catalogue.json, so a packages.toml, labels.toml, CONTEXT.md or ADR change
+#    that skipped `catalogue.py generate` would ship a stale get_factory_map.
+say "python3.11 ops/factory-mcp/catalogue.py check"
+"$PY" ops/factory-mcp/catalogue.py check
+
+# 4. Every enabled provider must resolve to the openai Agent profile (ADR 0017),
 #    against the tracked template (the live overlay is checked by make check-host).
 say "python3.11 ops/check-agent-profiles.py ops/settings.toml.example"
 "$PY" ops/check-agent-profiles.py ops/settings.toml.example
 
-# 4. The ops/ Python unit tests.
+# 5. The ops/ Python unit tests.
 say "python3.11 -m unittest discover -s ops/tests"
 "$PY" -m unittest discover -s ops/tests
 
-# 5. The dotted-key trap: a workflow.toml that only parses under TOML's dotted-key
+# 6. The dotted-key trap: a workflow.toml that only parses under TOML's dotted-key
 #    semantics passes `fabro validate` but makes the fire endpoint return 422. Parse
 #    every generated workflow.toml the way it will be read.
 say "tomllib parse of every .fabro/workflows/*/workflow.toml"
@@ -85,14 +91,14 @@ for f in .fabro/workflows/*/workflow.toml; do
 done
 echo "  ok: $n workflow.toml files parse"
 
-# 6. The dispatch payload. A run uploads one package plus `workflows/_shared/` (ralph-v2 01),
+# 7. The dispatch payload. A run uploads one package plus `workflows/_shared/` (ralph-v2 01),
 #    and the server refuses a version over 2 MiB for EVERY workflow, not just the one that
 #    grew. This is the offline headroom check on that number: 1,500,000 bytes a package and
 #    512 KiB a file, one line of byte counts per package.
 say "workflow version payload, per package"
 "$PY" ops/check-payload.py
 
-# 7. The Rust crates. The output schemas (ADR 0016 D7) are compiled in Rust: cargo
+# 8. The Rust crates. The output schemas (ADR 0016 D7) are compiled in Rust: cargo
 #    test in ops/fabro-io/ compiles every _io/schemas/*.schema.json under draft
 #    2020-12. cargo test in ops/factory-mcp/ runs the Factory MCP server's tests
 #    (ADR 0035, docs/plans/factory-mcp). Compiling Rust is slow, so by default this
@@ -121,18 +127,18 @@ if [ "$RUN_CARGO" = 1 ]; then
     (cd ops/factory-mcp && cargo test --locked)
 fi
 
-# 8. The graph invariants (ADR 0019, #12): R1-R8 over every package and shared phase. The
+# 9. The graph invariants (ADR 0019, #12): R1-R8 over every package and shared phase. The
 #    checker reads the .fabro files itself, so it needs no fabro binary and runs on every push.
 say "python3.11 ops/check-graph-invariants.py"
 "$PY" ops/check-graph-invariants.py
 
-# 9. The onboarding tool (skills/setup-repo-for-factory) edits ops/ files by anchor and reads the
+# 10. The onboarding tool (skills/setup-repo-for-factory) edits ops/ files by anchor and reads the
 #    labels and images from them. A change here it cannot follow fails now, not during an onboarding.
 say "pytest skills/setup-repo-for-factory/tests"
 (unset VIRTUAL_ENV; uv run --no-project --quiet --python 3.11 --with 'pytest>=8' --with 'pyyaml>=6' \
     pytest -q -p no:cacheprovider skills/setup-repo-for-factory/tests)
 
-# 10. The planning skill (skills/plan-factory-issues): its lint is the tooling's definition of a
+# 11. The planning skill (skills/plan-factory-issues): its lint is the tooling's definition of a
 #    verifiable criterion, and its publisher writes the Child-issue markers the scheduler reads.
 say "pytest skills/plan-factory-issues/tests"
 (unset VIRTUAL_ENV; uv run --no-project --quiet --python 3.11 --with 'pytest>=8' \

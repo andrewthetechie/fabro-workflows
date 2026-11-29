@@ -1,0 +1,820 @@
+{
+ "adrs": [
+  {
+   "number": "0001",
+   "title": "Concurrency posture: one global cap, schedules off until staggered, known pinch at GLM 5.3"
+  },
+  {
+   "number": "0002",
+   "title": "Human gates hold a scheduler slot, so every gate is bounded and degrades to the issue"
+  },
+  {
+   "number": "0003",
+   "title": "`high-reasoning` is a role alias with overflow, not a load balancer"
+  },
+  {
+   "number": "0004",
+   "title": "Monitoring is out-of-band, and run failures stay in-band"
+  },
+  {
+   "number": "0005",
+   "title": "The scheduler owns admission; fabro's cap becomes a backstop"
+  },
+  {
+   "number": "0006",
+   "title": "A coder instance is leased for a whole run, not per stage"
+  },
+  {
+   "number": "0007",
+   "title": "Fabro reaches the inference providers directly, and LiteLLM leaves the workflow path"
+  },
+  {
+   "number": "0008",
+   "title": "The scheduler keeps a run-history page, persisted at release time"
+  },
+  {
+   "number": "0009",
+   "title": "A task nudger steers coders that livelock, and stops before it fails anything"
+  },
+  {
+   "number": "0010",
+   "title": "A rescue gate names its failure class, and offers only the exits that can work"
+  },
+  {
+   "number": "0011",
+   "title": "Backlog pushes on purpose, reruns flaky CI once, and bounds each run to eight tasks"
+  },
+  {
+   "number": "0012",
+   "title": "An architecture review fills the backlog twice a week per repository"
+  },
+  {
+   "number": "0013",
+   "title": "Code counts test tampering, and an isolated refuter tries to disprove \"done\", before any auto-merge"
+  },
+  {
+   "number": "0014",
+   "title": "Agents query a code index in their own sandbox, built by codegraph, before they grep"
+  },
+  {
+   "number": "0015",
+   "title": "Triage drafts a Task map, and splits an issue that is too large into ordered Child issues"
+  },
+  {
+   "number": "0016",
+   "title": "Agents get their inputs from, and give their output to, one MCP server in the sandbox"
+  },
+  {
+   "number": "0017",
+   "title": "Every agent session runs the openai Agent profile"
+  },
+  {
+   "number": "0018",
+   "title": "Each repository declares its Test environment, and agents test through it"
+  },
+  {
+   "number": "0019",
+   "title": "The mechanical graph invariants are checked offline, from our own DOT reader"
+  },
+  {
+   "number": "0020",
+   "title": "A run records its own outcome and graph version, and rechecks read only that record"
+  },
+  {
+   "number": "0021",
+   "title": "A new shared abstraction is decomposed skeleton first, and its ports use it unchanged"
+  },
+  {
+   "number": "0022",
+   "title": "A daily `dependabot` run per repository merges Dependabot PRs and patches open alerts"
+  },
+  {
+   "number": "0023",
+   "title": "A `fast-path` label sends a small issue through a short lane of `backlog`"
+  },
+  {
+   "number": "0024",
+   "title": "A scheduled `merge-queue` package merges approved PRs when their checks are green"
+  },
+  {
+   "number": "0025",
+   "title": "Task validation is scoped to the diff, and Final validation is the net"
+  },
+  {
+   "number": "0026",
+   "title": "A weekly retro files issues for new failure classes, and GitHub holds its state"
+  },
+  {
+   "number": "0027",
+   "title": "The scout files verifiable findings straight to the queue, and GitHub holds its state"
+  },
+  {
+   "number": "0028",
+   "title": "FlakeRadar feeds the scout's flaky source and the merge phase's red-check decision"
+  },
+  {
+   "number": "0029",
+   "title": "A second issue workflow, `ralph`, is trialled against `backlog` and owns its merge stage"
+  },
+  {
+   "number": "0030",
+   "title": "A hosted planner replaces `improve` for every standard-lane task"
+  },
+  {
+   "number": "0031",
+   "title": "Coder boxes run background work between the coder loop's box stages"
+  },
+  {
+   "number": "0032",
+   "title": "The scheduler pauses dispatch on low disk, sampling the fabro volume"
+  },
+  {
+   "number": "0033",
+   "title": "The factory rewrites unverifiable acceptance criteria itself, on the local boxes, with no human approval"
+  },
+  {
+   "number": "0034",
+   "title": "`ralph-v2`, a box-first workflow with per-Task planning and review, is trialled beside `ralph`"
+  },
+  {
+   "number": "0035",
+   "title": "A host-side factory MCP server answers the operator's questions through the scheduler's API"
+  }
+ ],
+ "labels": [
+  {
+   "description": "Agent produced a review-ready branch; open a PR.",
+   "name": "Review"
+  },
+  {
+   "description": "Handled by fabro backlog automation",
+   "name": "agent"
+  },
+  {
+   "description": "Written by a fabro run",
+   "name": "agent-authored"
+  },
+  {
+   "description": "A child issue waiting on an earlier child (ADR 0015)",
+   "name": "agent-held"
+  },
+  {
+   "description": "A fabro run holds this issue",
+   "name": "agent-in-progress"
+  },
+  {
+   "description": "Agent run found nothing to do; read the comment before re-adding agent",
+   "name": "agent-noop"
+  },
+  {
+   "description": "Work a fabro run left for a follow-up",
+   "name": "agent-remainder"
+  },
+  {
+   "description": "A split parent waiting on its children (ADR 0015)",
+   "name": "agent-split"
+  },
+  {
+   "description": "A fabro run could not finish; read its comment",
+   "name": "agent-stuck"
+  },
+  {
+   "description": "Written by an agent",
+   "name": "ai-generated"
+  },
+  {
+   "description": "pr-review finished and found nothing that holds this PR",
+   "name": "ai-review-complete"
+  },
+  {
+   "description": "pr-review needs a human on this PR",
+   "name": "ai-review-needs-human"
+  },
+  {
+   "description": "Architecture review: a deepening candidate (ADR 0012)",
+   "name": "architecture"
+  },
+  {
+   "description": "Pull requests that update a dependency file",
+   "name": "dependencies"
+  },
+  {
+   "description": "The repository map a background job keeps (more-local-inference 10)",
+   "name": "fabro-orientation"
+  },
+  {
+   "description": "Small, well-scoped follow-up ready for the fast lane",
+   "name": "fast-path"
+  },
+  {
+   "description": "A CI job that fails at random",
+   "name": "flaky-test"
+  },
+  {
+   "description": "A rule a ralph run proposed; a human accepts or ignores it",
+   "name": "learning"
+  },
+  {
+   "description": "Approved by the fabro merge phase; the merge queue merges it when CI is green (ADR 0024)",
+   "name": "merge-on-green"
+  },
+  {
+   "description": "A human must look before the run continues",
+   "name": "needs-human"
+  },
+  {
+   "description": "Waiting on a human for triage answers",
+   "name": "needs-info"
+  },
+  {
+   "description": "Waiting for triage",
+   "name": "needs-triage"
+  },
+  {
+   "description": "Held by the precheck: the checkout already does this",
+   "name": "precheck-already-done"
+  },
+  {
+   "description": "Held by the precheck: waiting on another issue",
+   "name": "precheck-blocked"
+  },
+  {
+   "description": "Held by the precheck: the issue contradicts itself",
+   "name": "precheck-contradiction"
+  },
+  {
+   "description": "Held by the precheck: the issue is too unclear to run",
+   "name": "precheck-unclear"
+  },
+  {
+   "description": "Held while the factory sharpens its acceptance criteria",
+   "name": "precheck-unverifiable"
+  },
+  {
+   "description": "Goes to the front of the coder queue",
+   "name": "priority"
+  },
+  {
+   "description": "Filed by the scout (ADR 0027)",
+   "name": "scout"
+  },
+  {
+   "description": "Security vulnerability alert",
+   "name": "security"
+  },
+  {
+   "description": "Owned by the fabro issue-triage loop",
+   "name": "triage-in-progress"
+  }
+ ],
+ "packages": [
+  {
+   "does": "Scan one repository for deepening candidates, file the strongest as architecture issues, then triage its waiting issues toward the agent label.",
+   "fired_by": [
+    "automation",
+    "schedule"
+   ],
+   "name": "arch-review"
+  },
+  {
+   "does": "Decompose one fast-path issue, implement each task with review and validation, and merge the PR.",
+   "fired_by": [
+    "hand",
+    "scheduler"
+   ],
+   "name": "backlog"
+  },
+  {
+   "does": "The measuring background package: a bounded, cancellable no-op that times how fast a coder loop's claim takes its box back.",
+   "fired_by": [
+    "background",
+    "hand"
+   ],
+   "name": "box-noop"
+  },
+  {
+   "does": "Map the code one queued issue will touch, so the hosted decompose and plan stages start from a map instead of exploring.",
+   "fired_by": [
+    "background"
+   ],
+   "name": "context-pack"
+  },
+  {
+   "does": "Merge the open Dependabot PRs that validate, patch one open alert group through the shared review and merge phase, and report.",
+   "fired_by": [
+    "automation",
+    "schedule"
+   ],
+   "name": "dependabot"
+  },
+  {
+   "does": "Diagnose one queued flaky-test issue from FlakeRadar's records and the code at main, posted as the issue's marker comment.",
+   "fired_by": [
+    "background"
+   ],
+   "name": "flaky-investigation"
+  },
+  {
+   "does": "Read one queued issue and the code at main before the factory spends hosted credits on it, and say whether it is worth running.",
+   "fired_by": [
+    "background"
+   ],
+   "name": "issue-precheck"
+  },
+  {
+   "does": "Rewrite one unverifiable issue's acceptance criteria on a leased box, behind a preservation gate and a fresh audit, with no human approval.",
+   "fired_by": [
+    "sharpen-queue"
+   ],
+   "name": "issue-sharpen"
+  },
+  {
+   "does": "Improve, triage and retitle one waiting issue, and ask the human only what the repository cannot answer.",
+   "fired_by": [
+    "automation",
+    "schedule"
+   ],
+   "name": "issue-triage"
+  },
+  {
+   "does": "Merge the PRs the review-merge phase approved once their checks are green, rebase the ones behind their base, and hand the rest to a human.",
+   "fired_by": [
+    "automation",
+    "schedule"
+   ],
+   "name": "merge-queue"
+  },
+  {
+   "does": "Rebase one pull request, review it on three axes, apply one round of fixes, verify CI, and squash-merge it when the review, the risk rating and CI all allow.",
+   "fired_by": [
+    "hand"
+   ],
+   "name": "pr-review"
+  },
+  {
+   "does": "Re-run the live precheck on an issue whose coder run has finished, against main as it stood at dispatch, and post nothing.",
+   "fired_by": [
+    "background"
+   ],
+   "name": "precheck-calibration"
+  },
+  {
+   "does": "Plan one issue, implement it one task per fresh coder session until a refuter cannot break it, review it, and merge the PR.",
+   "fired_by": [
+    "hand",
+    "scheduler"
+   ],
+   "name": "ralph"
+  },
+  {
+   "does": "Ralph's second trial arm: each task planned and reviewed on the box between fresh coder sessions, then the same review and merge.",
+   "fired_by": [
+    "hand",
+    "scheduler"
+   ],
+   "name": "ralph-v2"
+  },
+  {
+   "does": "Map one repository at main into its pinned fabro-orientation issue, which backlog's, ralph's and ralph-v2's prep read.",
+   "fired_by": [
+    "background"
+   ],
+   "name": "repo-orientation"
+  },
+  {
+   "does": "Run the repository's ratchet rules and read its flaky CI jobs, then file each new finding as an agent issue, without a model.",
+   "fired_by": [
+    "automation",
+    "schedule"
+   ],
+   "name": "scout"
+  }
+ ],
+ "terms": [
+  {
+   "name": "Agent guide",
+   "retired": false,
+   "text": "The tool-use guidance every agent **Session** receives in its system prompt: which tool\nanswers which kind of question, and which git commands are allowed. There is one text for\nevery stage of every workflow.\n_Avoid_: instructions file, system prompt (the guide is one part of it)"
+  },
+  {
+   "name": "Agent profile",
+   "retired": false,
+   "text": "The prompt, tool set and instruction files an agent **Session** runs with, chosen per\nmodel. The factory runs every session on one profile, whatever model or provider serves it,\nso every session receives the **Agent guide** and offers the same tools.\n_Avoid_: harness, codec (the codec is the wire format, a separate choice)"
+  },
+  {
+   "name": "Architecture issue",
+   "retired": false,
+   "text": "A **Deepening candidate** filed as an issue, labelled `architecture`. The label is\npermanent: it is how later reviews recognise a candidate as already filed, and a closed\n\"not planned\" one as rejected so it is never filed again.\n_Avoid_: refactor issue, improvement issue"
+  },
+  {
+   "name": "Architecture review",
+   "retired": false,
+   "text": "One run of the `arch-review` workflow against one target repository. It scans the\ncodebase for **Deepening candidates**, files the strongest as **Architecture issues**,\nthen triages the repository's waiting issues toward the `agent` label. Runs on a fixed\nschedule, twice a week per repository, or when the operator fires it. ADR 0012.\n_Avoid_: project improvement, improve (the `improve` nodes in `issue-triage` and\n`backlog` are unrelated), audit"
+  },
+  {
+   "name": "Automation",
+   "retired": false,
+   "text": "A server-side row binding a workflow package to a target repo and environment, with\ntriggers (`api:manual`, `schedule:every-15m`, `schedule:hourly`, `schedule:twice-weekly`,\n`schedule:daily`, `schedule:sweep`). Seven per repo, twenty-eight total. The `arch-review`\nschedules are the only enabled ones (ADR 0012); the `scout` schedules are created disabled\n(ADR 0027 D16).\n_Avoid_: schedule, cron, job"
+  },
+  {
+   "name": "Background run",
+   "retired": false,
+   "text": "A run of a box-only package (`box-noop`, `issue-precheck`, `context-pack`,\n`precheck-calibration`, `flaky-investigation` and `repo-orientation`) that the\n**Scheduler** starts in a **Coder loop**'s gap. At most one per box, every stage on the box's\nown `coders-?-bg` model, no hosted credits, and always cancellable: it writes to GitHub only\nin its last node, and that node writes its marker first (ADR 0031, more-local-inference D9).\n_Avoid_: job (a job is the Scheduler's queue entry — a `background_jobs` row — not the run),\nbackground task"
+  },
+  {
+   "name": "Box",
+   "retired": false,
+   "text": "One coder machine — the set of **Coder pools** that share a `/health` URL. It is declared by\nthat sharing, never by a name or a separate variable, so the two health variables are the one\nsource of truth for which pools are siblings. A box is a *precedence* unit: the background lane\nfills one per box, and the claim cancels across all of them. A box whose pools are listed on\ndistinct URLs is a one-slot box, which is how every box was before the two-slot boxes."
+  },
+  {
+   "name": "Bridge",
+   "retired": true,
+   "text": "Was the `trigger_review` stage of `backlog`, which fired a separate `pr-review` run on\nthe PR it had just opened. Commit `54c21be` moved review-and-merge into the backlog run\nitself through the shared `_shared/review-merge/` import, so the stage no longer exists\nand no second run is created. `backlog` now runs `open_pr -> pr_handoff -> review_merge\n-> exit`. Kept here only so the word is not reused for something else."
+  },
+  {
+   "name": "Canary",
+   "retired": true,
+   "text": "Was to be the first repo whose `backlog` schedule is enabled at turn-on — `jelly-swipe`,\nbecause it has branch protection and no deploy-on-merge. No canary turn-on ever happened:\nthe four `backlog` schedules have been off since 2026-09-14 and draft 13 turned them off for\ngood (2026-09-19), and the **Scheduler** replaced the staggered-schedule rollout with a\nfour-repos-at-once cutover (scheduler overview decision 18). Kept here only so the word is\nnot reused for something else."
+  },
+  {
+   "name": "Cap",
+   "retired": false,
+   "text": "`server.scheduler.max_concurrent_runs`, fabro's only concurrency control and a single\nglobal integer — there is no per-pool or per-label variant. Runs fired beyond it queue;\nthey are not rejected (verified 2026-09-16). It is **4** as of 2026-09-18, raised from 2\nwhen the **Scheduler** took over admission (ADR 0005), and it is now a backstop rather\nthan the thing shaping behaviour: it stops a runaway, it does not allocate. Still 4, and\nstill in force, on 2026-09-19: the container's `StartedAt` (23:13:39Z on the 18th) is later\nthan the settings overlay's mtime (21:47:03Z), which is the only way to check a value the\nserver copies out once at startup. Not to be confused with a **Coder lease**, which is\nthe control that actually matters.\n_Avoid_: limit, throttle"
+  },
+  {
+   "name": "Child issue",
+   "retired": false,
+   "text": "One slice of a **Split parent**, created by triage already ready to work, with its own\n**Task map**. It may name one earlier child that must land first. Not a **Remainder\nissue**, which a run files for work it did not start.\n_Avoid_: sub-task, sub-issue (GitHub's name for the link, not for the concept)"
+  },
+  {
+   "name": "Claim",
+   "retired": false,
+   "text": "The `box-claim` hook, `fabro-io box-claim`, which a **Coder loop** runs before each box\n**Stage**: it cancels the **Background run** on its box through fabro's run API, then waits\nfor strix-infer to report the box idle. It exits 0 on every path of its own, so it can delay\na stage by seconds but never stop one (ADR 0031 D2, more-local-inference C3).\n_Avoid_: lock, reservation, preempt (it cancels one kind of run, not any run)"
+  },
+  {
+   "name": "Code index",
+   "retired": false,
+   "text": "A **Run**'s own queryable graph of the symbols, calls and imports in its checkout. It is\nbuilt from the run's working tree, never from `main`, so it includes the run's own edits.\nIt knows calls and imports, not every usage. It is never proof that a name is unused\n(ADR 0014).\n_Avoid_: codegraph (the tool, not the concept), knowledge graph, code search"
+  },
+  {
+   "name": "Coder instance",
+   "retired": false,
+   "text": "One strix-infer server serving `qwen3.8-flash-next` — `10.10.0.29` and `10.10.0.56` today.\nEach serves **two concurrent sessions** behind its one endpoint (the two-slot boxes), so an\ninstance holds two pools; its `/health` says only whether the machine is busy, never which slot\nis free. That is why the claim, the guard and the background lane treat a box as one unit.\n_Avoid_: coder agent, GPU, worker (a fabro worker is a different thing)"
+  },
+  {
+   "name": "Coder lease",
+   "retired": false,
+   "text": "A scheduler-held claim on one **Coder instance** for one **Queue item**, recorded as\n`(box, repo, issue, run_id, dispatched_at)`. Runs from dispatch to the run's terminal\nstate and is released by nothing else — not by a human gate, not by a hosted-model\nstage. See ADR 0006.\n_Avoid_: lock, pin, reservation"
+  },
+  {
+   "name": "Coder loop",
+   "retired": false,
+   "text": "A `backlog`, `ralph` or `ralph-v2` run, or a `pr-review` run the **Scheduler** leases, that holds a\n**Coder lease** and therefore has absolute precedence on its box. It keeps that precedence\none **Stage** at a time: the box changes hands only between stages, because each stage\nstarts a fresh session and a handover therefore costs nothing in the KV cache (ADR 0031 D1).\n_Avoid_: coder run (when the precedence is what is meant), worker"
+  },
+  {
+   "name": "Coder pool",
+   "retired": false,
+   "text": "One **slot** of a coder instance, and the model row the scheduler pins a run to: `coders-a` and\n`coders-b` are the two slots of `10.10.0.29`, `coders-c` and `coders-d` the two of\n`10.10.0.56` (before that series `coders-c` was the spark box's vLLM slot and `coders-d` the\nfreellm router's `auto` route). Two pools sharing one `/health` URL *is* the declaration that\nthey are one box — `FABRO_BOX_HEALTH` and `SCHEDULER_BOX_HEALTH` say so in `pool=url` pairs,\nand both `fabro-io` and the scheduler derive the sibling set from it. Leasing is per pool, so a\nbox may hold two runs at once. `coders` — the old load-balanced LiteLLM group — is retired\n(ADR 0007)."
+  },
+  {
+   "name": "Command criterion",
+   "retired": false,
+   "text": "An acceptance criterion whose whole content is that a named command succeeds on the change,\nsuch as \"`bunx tsc --noEmit` passes\". It is checked by running the command, not by reading\nthe code, which is what separates it from a behavioural criterion, one that says what the\nsoftware does. A criterion that names no command (\"tests pass unchanged\") is not one.\n_Avoid_: CI criterion (GitHub's checks are a different thing), lint criterion (too narrow)"
+  },
+  {
+   "name": "Contradiction",
+   "retired": false,
+   "text": "An acceptance criterion that the same issue's non-goals make impossible to meet: the\ncriterion needs a surface (a backend, an external API, a secret, a migration) that a\nnon-goal excludes. It is a defect in the issue, and only a human can resolve it, by\nchanging either the criterion or the non-goal. It is never resolved by the work.\n_Avoid_: blocker, conflict (too broad), ambiguity"
+  },
+  {
+   "name": "Core skeleton",
+   "retired": false,
+   "text": "The first task of a typed shared abstraction: its types, traits and signatures with stub\nbodies, passing the repository's checks, plus what each port needs from it. The bodies come\nin the next task, and each port uses the skeleton's interface unchanged (ADR 0021).\n_Avoid_: stub task, scaffold, interface task"
+  },
+  {
+   "name": "Deepening candidate",
+   "retired": false,
+   "text": "One refactor an **Architecture review** proposes: a shallow module that would become a\ndeep one. Each carries a strength of `Strong`, `Worth exploring` or `Speculative`. Only the\nfirst two are ever filed. A candidate is not an issue until it is filed.\n_Avoid_: finding, suggestion, recommendation"
+  },
+  {
+   "name": "Dispute",
+   "retired": false,
+   "text": "A coder's answer to one **Task review** finding, written in the **Rework** that claims it: a\n`path:N`, or a command in backticks, showing the finding does not hold. The next reviewer\nwithdraws it or cites something new; an unchanged repeat is dropped for the rest of the run.\n_Avoid_: rebuttal, appeal"
+  },
+  {
+   "name": "Double-fire guard",
+   "retired": true,
+   "text": "Was the `/tmp/fabro/review_triggered` marker file that stopped `trigger_review` firing a\nsecond time when `open_pr` was revisited through the `human_rescue` path. Nothing writes or\nreads it any more: the **Bridge** is gone and no node in any graph names the marker, so a\nreopen of `open_pr` has nothing left to guard. Kept here only so the word is not reused for\nsomething else."
+  },
+  {
+   "name": "Draft turn",
+   "retired": false,
+   "text": "A turn in which the coder writes code in its reasoning before its first edit: more than\n2,000 output tokens that hold a code fence. A visit with one is a draft visit. The design\nthe turn holds is never checked by a compiler (ADR 0021).\n_Avoid_: planning turn, thinking (reasoning is normal; a draft turn is the oversized kind)"
+  },
+  {
+   "name": "Drain",
+   "retired": false,
+   "text": "Marking a coder instance ineligible for new dispatch while letting its current run\nfinish. Deliberately *not* cancellation — cancelling the run on a box is a separate,\nexplicitly-labelled control, because the word \"drain\" should never destroy work.\n_Avoid_: disable, cordon"
+  },
+  {
+   "name": "Erosion counter",
+   "retired": false,
+   "text": "A count, made by code, of a change in a PR's diff that makes the code harder to maintain\nwithout making the tests weaker: a broad exception handler, an escape from the type\nchecker, a disabled lint rule, an unlinked TODO. A repository chooses whether erosion\ncounters only report or also block (ADR 0013).\n_Avoid_: code smell, tech debt"
+  },
+  {
+   "name": "Factory MCP",
+   "retired": false,
+   "text": "`ops/factory-mcp/`, a service in the `~/fabro` compose project that answers an operator's\nagent questions about the factory (runs, the queue, the pools, issues, the vocabulary) in\none compact tool result each, over HTTP with a bearer token. It reads the fabro API, the\n**Scheduler**'s API and GitHub, and its only writes are a cancel and a **Drain**. Not\n`fabro-io`, the in-sandbox Stage I/O MCP server (ADR 0016). See ADR 0035.\n_Avoid_: the MCP (ambiguous), ops server, factory API"
+  },
+  {
+   "name": "Failure class",
+   "retired": false,
+   "text": "One recurring way runs fail or lose time, named by a key built only from enumerable values:\nan ending node and category, a held-PR reason bucket, a timed-out node, or a provider\nfailover. Two runs share a class exactly when they share its key.\n_Avoid_: failure mode, error type, bucket (a bucket is one input to a key)"
+  },
+  {
+   "name": "Final validation",
+   "retired": false,
+   "text": "The full `setup.sh && ci.sh` a `backlog` run passes once, on the merged branch, before it\nopens its PR. Every test the repository has runs here, including those no task's diff\nselected.\n_Avoid_: full CI (GitHub's checks are a different thing), final check"
+  },
+  {
+   "name": "Flaky job",
+   "retired": false,
+   "text": "A CI job that failed and then passed on a rerun of the same commit. Counted per workflow and\njob, not per test: which test failed is evidence inside the issue, not part of its identity. In\na repository FlakeRadar covers, only its **unexplained** flakes count: one whose failed job\nFlakeRadar explains with a failing test is that **Flaky test**'s (ADR 0028).\n_Avoid_: flaky test (for the job), flake (as a noun for the issue)"
+  },
+  {
+   "name": "Flaky test",
+   "retired": false,
+   "text": "A test FlakeRadar rates `flaky` with at least one proven flake (it failed and passed on the\nsame commit), filed by the scout as its own issue, keyed by FlakeRadar's fingerprint (ADR 0028).\n_Avoid_: flaky job (for the test)"
+  },
+  {
+   "name": "Guard",
+   "retired": false,
+   "text": "The `box-guard` hook, `fabro-io box-guard`, which a **Background run** runs before each of\nits own agent stages. It cancels its own run when the box's **Coder loop** is in a box stage\nor the box is busy, and blocks only when it cannot cancel itself. It is the third layer that\ncloses the window the **Claim** cannot see: a loop stage that begins after the claim ran\n(more-local-inference C10, D17).\n_Avoid_: check, heartbeat"
+  },
+  {
+   "name": "Heartbeat",
+   "retired": false,
+   "text": "The external dead-man's ping `fabro-monitor.sh` is *able* to send once per run\n(`FABRO_HEARTBEAT_URL`), whose absence would mean the host itself is silent — which no\nin-band or on-host signal can report. **Declined and not configured** (turn-it-on task 03,\n2026-09-16; the crontab sets no such variable), so host death currently looks like silence\nand the operator runbook carries the manual disambiguation. Corrected 2026-09-19: the\nmechanism exists in the script, the signal does not exist in production.\n_Avoid_: healthcheck (the compose container already has one, and it is a different thing)"
+  },
+  {
+   "name": "Held issue",
+   "retired": false,
+   "text": "An issue that is ready to work but is in neither the queue nor progress, because it waits\non another piece of work to land first: a **Child issue** waits on its predecessor child, and a\n**Remainder issue** waits on its parent's PR. The first carries `agent-held` and the second\n`agent-remainder`, so a count of held issues counts both labels. Not a `precheck-*` hold, which\nis the precheck's verdict that an issue should not run at all.\n_Avoid_: blocked, parked, deferred"
+  },
+  {
+   "name": "Input receipt",
+   "retired": false,
+   "text": "The stamp on a stage's output that proves the stage received all of its inputs in the\ncurrent visit. A contract without a valid receipt is not accepted, whatever it says.\n_Avoid_: nonce, marker, proof of read"
+  },
+  {
+   "name": "Iteration",
+   "retired": false,
+   "text": "One fresh coder session in a `ralph` or `ralph-v2` run that takes the first unpassed **Task** from\nthe **Task list**, works it, and leaves what it learned for the next. It carries no\nconversation from the one before. One task may take several iterations.\n_Avoid_: loop (overloaded, see **Livelock**), turn (a turn is one model reply), pass"
+  },
+  {
+   "name": "Known flaky",
+   "retired": false,
+   "text": "Said of a red check whose every failing test FlakeRadar rates `flaky`, or `suspect` with a\nproven flake. A red PR that fails only on known flaky checks gets a second rerun, then a hold,\nnever `ci_fix` (ADR 0028 F8, F9).\n_Avoid_: flaky (alone, for a check FlakeRadar has not judged)"
+  },
+  {
+   "name": "Learning",
+   "retired": false,
+   "text": "A rule a `ralph` or `ralph-v2` run proposes from its own **Iterations**, with the evidence that\nshowed it and where it would belong. It waits for a human to accept it, and the run never applies it.\nNot a **Failure class**, which the **Retro** derives across many runs from enumerable keys.\n_Avoid_: lesson, insight, memory"
+  },
+  {
+   "name": "Livelock",
+   "retired": false,
+   "text": "A coder stage making tool calls with no net file change for ~15 min (or ~20 read-only\ncalls) — the \"gathering context then looping\" failure. Distinct from a **Stall** (no\ntokens) and an **Oversized task** (real work over the wall clock).\n_Avoid_: loop (overloaded), thrash, spin"
+  },
+  {
+   "name": "Manual fire",
+   "retired": false,
+   "text": "The operator's escape hatch when the **Scheduler** is down: `ops/fabro-fire-backlog.sh\n<owner/repo> <issue_number>`, deployed to `~/bin/fabro-fire-backlog.sh`. It creates one\n`backlog` run for exactly that issue with `coder_pool: \"coders-a\"` (a pinned box — the\nboth-boxes `coders` group was retired with the LiteLLM provider, task 04). The graph's\n`claim` swaps the labels\nas a fallback for what the scheduler does at dispatch, so a manual run needs no lease.\nIt was broken for nine hours on 2026-09-19 — `claim` wrote into `/tmp/fabro` and nothing\ncreated the directory after `acquire` was deleted — and `5fa974d` fixed it; the same class\nof regression is now caught offline by the gate tests (`ops/gate_tests/`).\n_Avoid_: manually, by hand (the adverb, not the noun)"
+  },
+  {
+   "name": "Monitor",
+   "retired": false,
+   "text": "`ops/fabro-monitor.sh`, deployed to `~/bin` on the host: the out-of-band health layer,\ncron every 15 minutes. It never alerts on a failed run — failure alerting is hook-owned.\n_Avoid_: watchdog, alerting (the hooks alert; the monitor watches)"
+  },
+  {
+   "name": "Nudge",
+   "retired": false,
+   "text": "One **Steering** message sent by the **Task nudger** from a fixed template: name the\nobserved symptom, give one directive, and invite the agent to say what blocks it. A kind of\nsteering, not a synonym for it.\n_Avoid_: steering (the general mechanism), prompt, hint"
+  },
+  {
+   "name": "Observation window",
+   "retired": true,
+   "text": "Was the five-day, human-verified period between canary turn-on and full-fleet expansion,\nwith a daily checklist and explicit exit and stop conditions. Superseded: there was no\ncanary and no schedule-driven expansion to gate, so the period never began. Its successor\nis draft 14's 24-hour scheduler shakedown — a measurement window with a written recipe\nrather than a daily checklist, and as of 2026-09-19 an unstarted one."
+  },
+  {
+   "name": "Operator runbook",
+   "retired": false,
+   "text": "`~/.fabro-deploy/docs/OPERATOR-RUNBOOK.md`, the private companion to the user guide,\nholding host addresses, paths, and credential-retrieval commands. Lives outside git.\n_Avoid_: playbook, cheatsheet"
+  },
+  {
+   "name": "Override",
+   "retired": false,
+   "text": "An operator's \"dispatch this next\" mark on one **Queue item**, set from the web UI and\nheld in the scheduler's database. It outranks both the **Starvation ceiling** and repo\npriority, it is cleared the moment the item is dispatched, and it is never a permanent\npriority — repo priority lives in `repos.toml` and is reviewed policy, not a click. Not\na **Manual fire**, which starts a run immediately and takes no queue position.\n_Avoid_: priority (that is the repo's), pin, jump"
+  },
+  {
+   "name": "Oversized task",
+   "retired": false,
+   "text": "A task whose real work exceeds a stage's 180m wall clock while the agent is genuinely\ngenerating — not a **Livelock** or **Stall**, so steering cannot help; the lever is task\nsize (`docs/perf/04`).\n_Avoid_: stuck, too-big, runaway"
+  },
+  {
+   "name": "Priority label",
+   "retired": false,
+   "text": "The `priority` issue label. The **Scheduler** ranks a **Queue item** carrying it ahead of\nevery other item except an **Override**. The scheduler adds it to a **Remainder issue**\nwhen that issue's parent PR merges, and the operator can add it to any issue that should\nbe worked next. It does not make an issue eligible for the queue. Only `agent` does that.\nNot repo priority, the `repos.toml` integer that orders repositories. \"Priority\" alone\nstill means repo priority. The label is always \"the `priority` label\".\n_Avoid_: urgent, do-next (an unrelated label already in some repositories)"
+  },
+  {
+   "name": "Queue item",
+   "retired": false,
+   "text": "One open, `agent`-labelled issue that is neither `agent-in-progress` nor `agent-stuck`.\nBecomes exactly one `backlog` run, which may decompose into many tasks and produces one\nPR. The unit the queue orders and the web UI reorders.\n_Avoid_: job, task (a task is what `decompose` produces *inside* a run)"
+  },
+  {
+   "name": "Quiet-exit",
+   "retired": true,
+   "text": "Was a backlog run that found no `agent`-labeled issue and routed `acquire → exit` in\nseconds, having spawned a sandbox and cloned the repo but started no LLM session. Draft\n10 collapsed `acquire`/`claim`: a backlog run now works exactly the `issue_number` it is\ngiven and fails closed rather than choosing (or skipping) work, so there is no\nquiet-exit path left. Kept here only so the word is not reused for something else."
+  },
+  {
+   "name": "Rank tier",
+   "retired": false,
+   "text": "The rule that placed a **Queue item** in dispatch order, one of four, highest first:\n`override` (an **Override**), `priority_label` (the **Priority label**), `past_ceiling`\n(waited longer than the **Starvation ceiling**) and `repo_priority` (everything else, by repo\npriority). Each tier is ordered within itself; no item is in two.\n_Avoid_: starved (that is **Starvation**, the opposite sense), priority tier, bucket"
+  },
+  {
+   "name": "Ratchet rule",
+   "retired": false,
+   "text": "A lint rule that a target repository declares for the **Scout** because CI does not enforce it\nyet. Its findings are worked down until none are left, and then CI enforces it, so the rule\nonly ever tightens.\n_Avoid_: strict rule, extra lint, warning"
+  },
+  {
+   "name": "Refute round",
+   "retired": false,
+   "text": "One visit of the **Refuter** to a `ralph` or `ralph-v2` run whose every **Task** has passed. Each\nfinding it can prove becomes a new task and the iterations resume. A run has a fixed\nnumber of rounds; the last unproven findings are reported as **Unmet criteria**.\n_Avoid_: refute loop, re-review"
+  },
+  {
+   "name": "Refuter",
+   "retired": false,
+   "text": "The reviewer that runs last before a PR is delivered. It sees only the issue, the diff and\nthe counters, never the coder's or the other reviewers' work, and it is told to prove the\nwork is **not** done. Its result is a checklist, one line per acceptance criterion plus\nthe blocking defects, and never a score. It is not one of the merge-phase reviewers\n(standards, spec), and it never fixes anything (ADR 0013).\n_Avoid_: verifier, judge, second reviewer"
+  },
+  {
+   "name": "Remainder issue",
+   "retired": false,
+   "text": "The issue a **Run** files for the tasks it did not start because its **Task budget** was\nspent. It continues the parent issue. It is a kind of **Held issue**: it becomes a **Queue item** only after the\nrun's PR merges.\n_Avoid_: follow-up issue, child issue (a **Child issue** is a different thing), overflow"
+  },
+  {
+   "name": "Repo map",
+   "retired": false,
+   "text": "A ranked, size-capped outline of a checkout, rendered from the **Code index**: the\nmost-referenced files and their top-level symbols. It is handed to agents as a file.\n_Avoid_: repomap, codebase summary"
+  },
+  {
+   "name": "Retro",
+   "retired": false,
+   "text": "The weekly review of the previous ISO week's `backlog` runs, which files an issue in this\nrepository for each new **Failure class**. Weekly by design, so it never pings per run.\n_Avoid_: report, digest, monitor (the **Monitor** watches health, not failures)"
+  },
+  {
+   "name": "Rework",
+   "retired": false,
+   "text": "A **Task**'s next **Iteration** in a `ralph-v2` run after its **Task review** found an error: one\nIteration answers every finding that review kept, and it counts against the rework counter, not\nthe run's Iteration cap. A Task gets its first review and up to three reworks; an error left after\nthe fourth review blocks it.\n_Avoid_: rework round (a **Refute round** is the issue-level loop), fix pass"
+  },
+  {
+   "name": "Run",
+   "retired": false,
+   "text": "One execution of a workflow graph on the fabro server. Holds at most one LLM session at\na time; all three workflows are sequential graphs.\n_Avoid_: job, execution, pipeline"
+  },
+  {
+   "name": "Run history",
+   "retired": false,
+   "text": "One row per released **Coder lease**, in the scheduler's own `run_history` table: which\nbox ran it, which issue, how it ended, and whether its PR had merged at that instant.\nWritten inside the transaction that deletes the lease, so it survives the crash that\nwould otherwise lose both. A point-in-time record — it says what the ending *was*, not\nwhat became of the PR later. It covers every leased run and nothing else: the `backlog`,\n`ralph` and `ralph-v2` issue runs, the `pr-review` runs the **Scheduler** leases, and the\n`issue-sharpen` leases. An automation-fired run, a **Background run** and a **Manual fire**\nhold no lease and appear nowhere in it. Read at `GET /history`. See ADR 0008.\n_Avoid_: audit log, run log (fabro has its own), archive"
+  },
+  {
+   "name": "Run outcome",
+   "retired": false,
+   "text": "How a released run ended, as its **Run history** row records it: `succeeded`, `failed`,\n`dead` or `lost`. A cancelled run is `failed`. The scheduler's column and API call it\n`kind`; everything else says outcome, because a \"kind\" is a background job type.\n_Avoid_: kind (outside the scheduler's own API), status (fabro's run state), result"
+  },
+  {
+   "name": "Scheduler",
+   "retired": false,
+   "text": "`ops/scheduler/`, a service in the `~/fabro` compose project that owns admission to the\ncoder instances: it inventories work from GitHub, orders it, and creates one fabro run\nat a time. Distinct from fabro's own scheduler, which only promotes `runnable` runs FIFO\nand cannot be steered.\n_Avoid_: dispatcher, orchestrator, queue manager"
+  },
+  {
+   "name": "Scout",
+   "retired": false,
+   "text": "The per-repository job that looks for defects nobody filed and files each one as an issue\nfor the coders, without a model. It reads only what a tool or GitHub reports, and it files\nstraight to the queue because each issue it writes is mechanical to check.\n_Avoid_: scanner, linter (a linter is one tool the scout runs), bug finder"
+  },
+  {
+   "name": "Sealed path",
+   "retired": false,
+   "text": "A file in the sandbox that one stage must not read, because it holds another agent's\nopinion about the same work. It is sealed for that stage only.\n_Avoid_: hidden file, forbidden file, secret (a secret is a credential)"
+  },
+  {
+   "name": "Session",
+   "retired": false,
+   "text": "One live conversation between fabro and a model endpoint, held by the stage a run is\ncurrently executing. Provider concurrency limits (e.g. GLM 5.3 × 3) count sessions, not\nruns.\n_Avoid_: connection, request"
+  },
+  {
+   "name": "Split parent",
+   "retired": false,
+   "text": "An issue that triage divided into **Child issues** because its **Task map** was too large\nfor one run. It tracks its children and is never worked itself. It closes when every child\nhas closed as completed.\n_Avoid_: epic, tracking issue, umbrella"
+  },
+  {
+   "name": "Stage manifest",
+   "retired": false,
+   "text": "For each agent stage, the inputs it receives, the output contract it produces and the files\nit must not see. It belongs to the graph, not to the sandbox image, so it changes when a\nprompt changes. See ADR 0016.\n_Avoid_: stage config, tool config"
+  },
+  {
+   "name": "Stall",
+   "retired": false,
+   "text": "An active LLM call that produces no first token for ~10 min — a hung round, not slow\ngeneration. The glm-5.3 hang was a **Stall**. Distinct from a **Livelock**.\n_Avoid_: hang, timeout, wedge"
+  },
+  {
+   "name": "Starvation",
+   "retired": false,
+   "text": "Zero open `agent`-labeled issues across every target repo — the factory is out of\nwork. A monitor condition, not a run state. Note this is the *opposite* sense to the\n**Starvation ceiling**, which is about a queued item never being picked: here there is\nnothing to pick.\n_Avoid_: idle, empty queue"
+  },
+  {
+   "name": "Starvation ceiling",
+   "retired": false,
+   "text": "`T`, default 4h. Any queue item waiting longer than `T` jumps the front regardless of\npriority. The whole anti-starvation mechanism — chosen over a continuous aging score\nbecause \"nothing waits more than T\" is verifiable by looking at the queue.\n_Avoid_: aging, decay"
+  },
+  {
+   "name": "Steering",
+   "retired": false,
+   "text": "A message injected into a running agent's conversation as a user-role turn, via\n`POST /runs/{id}/steer`; delivered asynchronously before the next LLM call, or immediately\nwhen sent with `interrupt=true`, which cancels the active round first. Fabro's own term for\nmid-run guidance.\n_Avoid_: correction, feedback, nudge (that is a *kind* of steering, below)"
+  },
+  {
+   "name": "Substitution",
+   "retired": false,
+   "text": "Delivering a different behaviour in place of an acceptance criterion and presenting the\nwork as done: for example, a \"Resend email\" criterion delivered as a button that only\nre-checks verification. It is the failure that an **Unmet criterion** report exists to\nexpose. A criterion that cannot be met as written is reported, never substituted.\n_Avoid_: closest form, workaround, honest relabel"
+  },
+  {
+   "name": "Tamper counter",
+   "retired": false,
+   "text": "A count, made by code and not by a model, of a change in a PR's diff that makes the tests\ntest less: a deleted test file, an added skip, a removed assertion, an assertion that\ncannot fail. Any non-zero tamper counter stops the PR from being auto-merged (ADR 0013).\n_Avoid_: test smell, lint finding"
+  },
+  {
+   "name": "Task",
+   "retired": false,
+   "text": "One unit of a **Run**'s work, small enough for one coder session to implement and check.\nCounted against the **Task budget**. Every workflow that implements an issue uses the same\nword, however its tasks are produced.\n_Avoid_: story (Ralph's word for the same thing), step, sub-task"
+  },
+  {
+   "name": "Task budget",
+   "retired": false,
+   "text": "The most tasks one **Run** implements, from any source: the decomposition, a split, or a\nfollow-up from the extra review. Work beyond it becomes a **Remainder issue**. It limits\nthe size of a run's PR. An **Oversized task** is a different problem: one task that is too\nlarge (ADR 0011).\n_Avoid_: task cap, max tasks"
+  },
+  {
+   "name": "Task dossier",
+   "retired": false,
+   "text": "What the `plan` stage found about one task: the files and symbols it touches, the test\nto extend, the governing text, the known traps, and the ordered edit plan the coder\nfollows in a fresh session. It is written for the stages that implement and review that\ntask. It is not the task's spec. The task's body is the spec.\n_Avoid_: task context, brief, handoff notes, improve (the node it replaced, ADR 0030)"
+  },
+  {
+   "name": "Task list",
+   "retired": false,
+   "text": "The ordered **Tasks** a `ralph` or `ralph-v2` run's plan writes for one issue, each with its\nacceptance checks and whether it has passed. The run works from it and appends to it. It lives in\nthe run, never on the issue, which is what separates it from triage's **Task map**.\n_Avoid_: PRD, plan (the stage that writes it), backlog"
+  },
+  {
+   "name": "Task map",
+   "retired": false,
+   "text": "Triage's proposed decomposition of one issue, stored on the issue: ordered tasks, each with\nits files and the requirements it covers. `backlog`'s decomposer reads it as a hint and\nalways decomposes for itself. It is not the run's task list, and it is not a **Task\ndossier**.\n_Avoid_: plan, prefetch, pre-decomposition"
+  },
+  {
+   "name": "Task nudger",
+   "retired": false,
+   "text": "The out-of-band service (proposed, not built) that watches running coder stages, detects a\n**Livelock**, and sends a **Nudge**; escalates nudge → interrupt+nudge → Discord alert, and\nnever cancels a run or touches labels. ADR 0009.\n_Avoid_: watchdog, steerer, supervisor"
+  },
+  {
+   "name": "Task plan",
+   "retired": false,
+   "text": "What one `ralph-v2` **Task** is worked from: a dossier refreshed against the checkout, one to four\ngoals that together cover every acceptance statement, the edge cases to test, and, for a **Task**\nthat fixes a finding, the class of the bug. The box writes it once, before that Task's first\n**Iteration**; a gate accepts it, or falls back to one goal per acceptance statement.\n_Avoid_: **Task list** (that is the whole run's), plan (the stage that writes the **Task list**),\ndossier"
+  },
+  {
+   "name": "Task review",
+   "retired": false,
+   "text": "The box review of one `ralph-v2` **Task** after its mechanical check passed: a refuter session and\na standards/spec session, in that order, on the run's own box, each unable to read the other's\nresult. No error passes the Task; an error sends it to a **Rework**.\n_Avoid_: **Refute round** (that is the issue-level Refuter on the whole branch), code review,\npre-review"
+  },
+  {
+   "name": "Task validation",
+   "retired": false,
+   "text": "The gate a `backlog` task passes before review: the repository's checks and the tests that\ncover the files the task changed, chosen from the diff by the gate and never by the agent.\nIt falls back to the full suite when the change is too broad or too unfamiliar to scope.\nNot **Final validation**, which is the net for whatever task validation did not select.\n_Avoid_: scoped CI, fast validate, per-task CI"
+  },
+  {
+   "name": "Test environment",
+   "retired": false,
+   "text": "What a target repository's tests need before any test command works: the services to\nstart, the one-off preparation (migrations, seed data) and the environment variables. A\nrepository declares it once. Validation and an agent's narrow test run both use the same\ndeclaration, so a test that passes for the agent ran under the conditions validation will\nuse. A repository that declares none needs nothing.\n_Avoid_: test setup (confused with `setup.sh`, which installs dependencies), test config"
+  },
+  {
+   "name": "Test target",
+   "retired": false,
+   "text": "A named, narrow test command a repository declares with its **Test environment**. An agent\npicks a target and adds only the paths or selectors to run. The command itself comes from\nthe repository.\n_Avoid_: test suite (a target is deliberately narrower), test script"
+  },
+  {
+   "name": "Unmet criterion",
+   "retired": false,
+   "text": "An acceptance criterion that the delivered work does not satisfy as written, whether the\nwork is missing, partial, or a **Substitution**. A run reports it openly; it never hides it\ninside a criterion it calls met.\n_Avoid_: blocker, gap, deviation"
+  },
+  {
+   "name": "User guide",
+   "retired": false,
+   "text": "`docs/USER-GUIDE.md`, the public, secrets-free operating manual: adding work, watching\nruns, expected timings, attention signals. Never carries an IP, path, or token.\n_Avoid_: manual, README"
+  }
+ ]
+}

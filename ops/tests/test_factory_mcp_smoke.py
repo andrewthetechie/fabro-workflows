@@ -150,11 +150,12 @@ class SmokeTest(unittest.TestCase):
         self.assertTrue(all(h == "stub-session-1" for h in self.stub.session_headers[1:]))
         self.assertTrue(all(h == "2025-06-18" for h in self.stub.protocol_headers[1:]))
 
-    def test_an_is_error_tool_result_still_passes(self):
-        # Until task 04, get_factory_map is a stub answering the C9 placeholder.
+    def test_an_is_error_tool_result_fails(self):
+        # Since task 04, get_factory_map is real: an isError result is a FAIL.
         self.stub.call_is_error = True
         code, _, err = self.run_smoke()
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1)
+        self.assertIn("isError", err)
 
     def test_the_token_is_never_printed(self):
         for bend in (lambda: None, lambda: setattr(self.stub, "token", "another-token")):

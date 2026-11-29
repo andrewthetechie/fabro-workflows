@@ -14,10 +14,6 @@ application/json, text/event-stream`, a JSON or SSE response body, and the
 `Mcp-Session-Id` header carried from `initialize` (the shape
 ops/factory-mcp/tests/http.rs pins).
 
-The `tools/call` step asserts a well-formed result, not `isError == false`:
-until task 04 lands, `get_factory_map` is a stub that answers the C9
-placeholder, and this script must pass against that build too.
-
 Exits 0 only when every step passes. It never prints the token.
 
 Standard library only. Run by ops/check-host.sh against the live server; its
@@ -187,6 +183,8 @@ def _step_authenticated(base, token):
     result = reply.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("content"), list):
         raise SmokeError("tools/call get_factory_map: no result with content")
+    if result.get("isError"):
+        raise SmokeError("tools/call get_factory_map: isError is true")
 
 
 def main(argv):

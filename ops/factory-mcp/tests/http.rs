@@ -325,16 +325,15 @@ fn one_bad_argument_per_input_rule() {
     }
 }
 
-/// Step 5: every stub, called through the rmcp router with valid inputs,
-/// answers `is_error: true` with the C9 placeholder code.
+/// Step 5: every not-yet-built tool, called through the rmcp router with
+/// valid inputs, answers `is_error: true` with the C9 placeholder code
+/// (`get_factory_map`, built in task 04, has its own test below).
 #[test]
 fn every_stub_answers_the_not_built_placeholder() {
     let base = spawn_server();
     let mut mcp = Mcp::new(&base, Some(TOKEN));
     mcp.initialize();
     let calls: Vec<(&str, Value)> = vec![
-        ("get_factory_map", json!({})),
-        ("get_factory_map", json!({"section": "terms", "term": "Run"})),
         ("list_runs", json!({"since": "2026-11-01", "limit": 20})),
         ("get_run", json!({"run_id": RUN_ID})),
         ("get_run_routing", json!({"run_id": RUN_ID, "limit": 40})),
@@ -362,6 +361,36 @@ fn every_stub_answers_the_not_built_placeholder() {
         let text = result["content"][0]["text"].as_str().expect("text");
         assert!(text.contains("not built yet"), "{tool}: {text}");
     }
+}
+
+/// get_factory_map (task 04) through the rmcp router: a real result, never
+/// the placeholder, for the section list and one term in full.
+#[test]
+fn get_factory_map_answers_over_http() {
+    let base = spawn_server();
+    let mut mcp = Mcp::new(&base, Some(TOKEN));
+    mcp.initialize();
+
+    let result = mcp.call("get_factory_map", json!({}));
+    assert_eq!(result["isError"].as_bool(), Some(false), "{result}");
+    let text = result["content"][0]["text"].as_str().expect("text");
+    let body: Value = serde_json::from_str(text).expect("compact JSON");
+    let names: Vec<&str> = body["sections"]
+        .as_array()
+        .expect("sections")
+        .iter()
+        .map(|item| item["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["packages", "labels", "terms", "adrs"]);
+
+    let result = mcp.call("get_factory_map", json!({"section": "terms", "term": "run"}));
+    assert_eq!(result["isError"].as_bool(), Some(false), "{result}");
+    let text = result["content"][0]["text"].as_str().expect("text");
+    let body: Value = serde_json::from_str(text).expect("compact JSON");
+    assert_eq!(body["name"].as_str(), Some("Run"), "case-insensitive");
+
+    let result = mcp.call("get_factory_map", json!({"section": "terms", "term": "No Such Term"}));
+    assert_eq!(error_code(&result), "not_found");
 }
 
 /// Step 6: the healthcheck probe against a server bound to an ephemeral port.

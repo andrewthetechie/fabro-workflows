@@ -1,7 +1,7 @@
-//! The twelve tools of C10, one file each. In this skeleton each tool validates
-//! its inputs (C6) before anything else and then answers the not-built
-//! placeholder, `upstream_unavailable` (C9); the numbered tasks of
-//! `docs/plans/factory-mcp` fill the bodies into this frame.
+//! The twelve tools of C10, one file each. `get_factory_map` (task 04) is
+//! built; the rest validate their inputs (C6) before anything else and then
+//! answer the not-built placeholder, `upstream_unavailable` (C9), until their
+//! numbered task of `docs/plans/factory-mcp` fills the body into this frame.
 
 pub mod cancel_run;
 pub mod get_factory_map;

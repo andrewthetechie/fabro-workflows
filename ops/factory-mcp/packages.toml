@@ -1,0 +1,89 @@
+# The factory's workflow packages (C11, ADR 0035): one [[package]] per directory in
+# .fabro/workflows/ that does not start with `_`. Hand-written; `catalogue.py check` fails when a
+# directory has no row here or a row names no directory.
+#
+# `does` is one line, condensed from the graph's `goal=` and AGENTS.md's layout row. `fired_by` is
+# one of `scheduler`, `automation` (an automation row's api:manual trigger), `schedule` (an
+# automation row's schedule trigger, enabled or created disabled), `background` (the scheduler's
+# background lane), `sharpen-queue` (the scheduler's sharpen queue) and `hand` (the operator's
+# fabro-fire-*.sh scripts) — a list when more than one applies.
+
+[[package]]
+name = "arch-review"
+does = "Scan one repository for deepening candidates, file the strongest as architecture issues, then triage its waiting issues toward the agent label."
+fired_by = ["automation", "schedule"]
+
+[[package]]
+name = "backlog"
+does = "Decompose one fast-path issue, implement each task with review and validation, and merge the PR."
+fired_by = ["scheduler", "hand"]
+
+[[package]]
+name = "box-noop"
+does = "The measuring background package: a bounded, cancellable no-op that times how fast a coder loop's claim takes its box back."
+fired_by = ["background", "hand"]
+
+[[package]]
+name = "context-pack"
+does = "Map the code one queued issue will touch, so the hosted decompose and plan stages start from a map instead of exploring."
+fired_by = ["background"]
+
+[[package]]
+name = "dependabot"
+does = "Merge the open Dependabot PRs that validate, patch one open alert group through the shared review and merge phase, and report."
+fired_by = ["automation", "schedule"]
+
+[[package]]
+name = "flaky-investigation"
+does = "Diagnose one queued flaky-test issue from FlakeRadar's records and the code at main, posted as the issue's marker comment."
+fired_by = ["background"]
+
+[[package]]
+name = "issue-precheck"
+does = "Read one queued issue and the code at main before the factory spends hosted credits on it, and say whether it is worth running."
+fired_by = ["background"]
+
+[[package]]
+name = "issue-sharpen"
+does = "Rewrite one unverifiable issue's acceptance criteria on a leased box, behind a preservation gate and a fresh audit, with no human approval."
+fired_by = ["sharpen-queue"]
+
+[[package]]
+name = "issue-triage"
+does = "Improve, triage and retitle one waiting issue, and ask the human only what the repository cannot answer."
+fired_by = ["automation", "schedule"]
+
+[[package]]
+name = "merge-queue"
+does = "Merge the PRs the review-merge phase approved once their checks are green, rebase the ones behind their base, and hand the rest to a human."
+fired_by = ["automation", "schedule"]
+
+[[package]]
+name = "pr-review"
+does = "Rebase one pull request, review it on three axes, apply one round of fixes, verify CI, and squash-merge it when the review, the risk rating and CI all allow."
+fired_by = ["hand"]
+
+[[package]]
+name = "precheck-calibration"
+does = "Re-run the live precheck on an issue whose coder run has finished, against main as it stood at dispatch, and post nothing."
+fired_by = ["background"]
+
+[[package]]
+name = "ralph"
+does = "Plan one issue, implement it one task per fresh coder session until a refuter cannot break it, review it, and merge the PR."
+fired_by = ["scheduler", "hand"]
+
+[[package]]
+name = "ralph-v2"
+does = "Ralph's second trial arm: each task planned and reviewed on the box between fresh coder sessions, then the same review and merge."
+fired_by = ["scheduler", "hand"]
+
+[[package]]
+name = "repo-orientation"
+does = "Map one repository at main into its pinned fabro-orientation issue, which backlog's, ralph's and ralph-v2's prep read."
+fired_by = ["background"]
+
+[[package]]
+name = "scout"
+does = "Run the repository's ratchet rules and read its flaky CI jobs, then file each new finding as an agent issue, without a model."
+fired_by = ["automation", "schedule"]
