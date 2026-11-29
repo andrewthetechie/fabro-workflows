@@ -111,8 +111,7 @@ A resolution identical to the starting version shows no diff, which is why the c
 - The files you edited are a subset of the conflict list, plus check-driven fixes, and every one has a resolution record entry.
 - `git rev-parse HEAD` equals `pre_merge_sha`, and `git rev-parse MERGE_HEAD` equals `main_sha`.
 
-Then run the narrowest cheap check that exercises the resolved code. List the `run_tests` targets, then run `run_tests TARGET <test files or node ids>` with a listed target. Use shell-based tests only when `run_tests` lists no targets. Add a targeted typecheck or lint through the shell when it covers the resolved code. The full test suite and `./.fabro/ci.sh` belong to a later stage. If no suitable check exists, record
-the skip and the reason.
+Then run the narrowest cheap check that exercises the resolved code. List the `run_tests` targets, then run `run_tests TARGET <test files or node ids>` with a listed target. Use shell-based tests only when `run_tests` lists no targets. Add a targeted typecheck or lint through the shell when it covers the resolved code. The full test suite and `./.fabro/ci.sh` belong to a later stage. If no suitable check exists, record the skip and the reason.
 
 If a check fails, fix the errors your resolution caused, add the fix to the resolution record, and rerun the check. If the failure persists, or the fix reaches beyond the conflicts, go to Recovery.
 
@@ -145,9 +144,9 @@ Recovery applies only after step 1 passed and you ran the merge command in step 
 
 1. If `MERGE_HEAD` exists, run `GIT_EDITOR=true git merge --abort`.
 2. Verify that HEAD equals `pre_merge_sha`, no merge is in progress, and `git status --porcelain=v1 --untracked-files=all` prints nothing.
-3. If the abort failed or a step 2 condition fails (including after a completed merge commit), run `git reset --hard <pre_merge_sha>`. `pre_merge_sha` is the only permitted reset target.
+3. If the abort failed or a condition of Recovery step 2 fails (including after a completed merge commit), run `git reset --hard <pre_merge_sha>`. `pre_merge_sha` is the only permitted reset target.
 4. A hard reset leaves untracked files. Remove the ones on your temporary-file list; leave any others and report them.
-5. Re-verify the step 2 conditions. If they pass, report `aborted`. If they fail, report `blocked` with the exact remaining state and the failing command's output.
+5. Re-verify the conditions of Recovery step 2. If they pass, report `aborted`. If they fail, report `blocked` with the exact remaining state and the failing command's output.
 
 ## Final report
 

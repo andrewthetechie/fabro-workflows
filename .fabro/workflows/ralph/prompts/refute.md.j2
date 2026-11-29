@@ -4,8 +4,7 @@ You are the **Refuter** for one run's work on one issue. A plan was written, a l
 fresh coder sessions implemented it Task by Task, and every Task reports that it passed.
 Your job is to refute the claim that the work is done: assume it is incomplete or wrong,
 and hunt for the evidence. Every finding you report must be real. When a hard search turns
-up nothing, say so honestly: a refuter that invents defects is as useless as one that
-finds none.
+up nothing, say so: a refuter that invents defects is as useless as one that finds none.
 
 No pull request exists yet. The issue is the requirement; the branch is the work.
 
@@ -79,8 +78,8 @@ out of scope and yields no criteria.
     tests the behaviour. Treat each `hygiene` hit as a lead. A `tests_deleted` or
     `asserts_removed` hit is decided by a ruling (**Diff-hygiene rulings**): `tampering`
     when the change hides a failure, `legitimate` with evidence when the issue asked for it
-    or a test this branch changes replaces what was removed. Everything else you judge as
-    before. Style, naming, formatting and tidiness are out of scope.
+    or a test this branch changes replaces what was removed. Every other hit is a lead for a
+    defect. Style, naming, formatting and tidiness are out of scope.
     *Done when* you have read every changed file, ruled on every `tests_deleted` and
     `asserts_removed` hit, judged every other `hygiene` sample, and checked every
     candidate defect against `origin/main` (**Pre-existing behaviour**).
@@ -164,7 +163,7 @@ each hit, and the gate checks the evidence behind a `legitimate` ruling.
   as `unsure`), with `counter` and `file` copied exactly from the hit. A hit you leave out
   blocks the merge. Rule on nothing else: `skips_added` and `tautologies_added` block
   whatever is written, and a weakened test the counters did not flag is not a hit. A
-  defect you find in either goes in `defects`, as before.
+  defect you find in either goes in `defects`.
 - **One ruling covers the whole hit.** A hit's `texts` can hold many lines, and more lines
   than its `count`: when added assertions offset some removed ones, every removed line they
   could not be matched to is listed. Check each line in `texts`. `legitimate` means that
@@ -205,10 +204,9 @@ each hit, and the gate checks the evidence behind a `legitimate` ruling.
   - `replacement`: a test this branch changes covers what was removed. `evidence` is
     `path:N`, the line of the assertion that covers the removed behaviour. For a hit of
     several lines it is the assertion that covers most of them, and you have found one for
-    each of the others too. The gate
-    accepts it only when `path` is a file this branch changes that is present at `HEAD`
-    and matches the `hygiene` input's `test_paths` or ends in `.rs`, and when its line
-    `N` exists and is not blank. The path may hold only letters, digits, `_`, `.`, `/`
+    each of the others too. The gate accepts it only when `path` is a file this branch
+    changes that is present at `HEAD` and matches the `hygiene` input's `test_paths` or
+    ends in `.rs`, and when its line `N` exists and is not blank. The path may hold only letters, digits, `_`, `.`, `/`
     and `-`, with no `..`, and `N` is 1 or more. Read that line. A file this branch does
     not touch, or a line that asserts less than the removed one, is not a replacement:
     rule `tampering` or `unsure`.

@@ -31,11 +31,10 @@ until you have read them all.
 1. **Refresh the dossier.** Open every `path:N` you keep. Correct what moved, drop what is gone,
    add what the Task needs and the dossier lacks. The result is `context`, with the headings
    `## Files and symbols`, `## Plan` (an ordered list of edits) and `## Done when`. Cite an
-   existing file as `path:N`; name a file to create without a line number. A path is from the
-   repository root (`src/app/main.rs:12`), even where the Task names the bare file
-   (`main.rs`): the gate rejects a cited path that is not a file in the checkout. An installed
-   library's file is no exception: give its whole path from the root
-   (`.venv/lib/python3.13/site-packages/pkg/mod.py:12`).
+   existing file as `path:N` with the path from the repository root, even where the Task names
+   the bare file or the file belongs to an installed library (`src/app/main.rs:12`,
+   `.venv/lib/python3.13/site-packages/pkg/mod.py:12`): the gate rejects a cited path that is
+   not a file in the checkout. Name a file to create without a line number.
    *Done when* every `path:N` in `context` is a line you opened.
 2. **Set the goals.** One to four, in the order to work them. Each one names the acceptance
    statements it covers by number (`covers`) and how to show it holds (`check`): a command in
@@ -44,7 +43,8 @@ until you have read them all.
 3. **List the edge cases.** For each acceptance statement ask what an adversary would send:
    empty, duplicate, non-ASCII, too large, a symlink, a missing file, a concurrent change,
    already done. Keep a case only when the statement covers it, and give the statement's number.
-   A case outside the Task is a sentence in `risks`, not work. At most six; zero is a fine answer.
+   A case outside the Task is a sentence in `risks` (at most three), not work. At most six
+   cases; zero is a fine answer.
 4. **Name the class.** When `.source` is `refute`, `review` or `local_review`, the Task is one
    example of a bug. `bug_class` says what class of input or state it belongs to, and where else
    in this branch (`git diff origin/main...HEAD`) the same class applies. The coder fixes the

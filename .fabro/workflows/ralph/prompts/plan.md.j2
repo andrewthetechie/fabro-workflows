@@ -1,9 +1,8 @@
 # Plan the issue
 
-Read one issue and write the Task list the run will work. This is ralph's only planning
-stage and it runs once per run, before any code is written. Everything after it is a fresh
-coder session that sees one Task and nothing else of your reasoning, so the Task list and
-each Task's `context` are the whole handoff.
+Read one issue and write the Task list the run will work. You run once per run, before any
+code is written. Every session after you sees one Task and nothing else of your reasoning, so
+the Task list and each Task's `context` are the whole handoff.
 
 Preserve reporter intent, evidence, and relevant human discussion. Ask no questions. Use
 `needs_human` when a human decision blocks the work, and `contradiction` when the issue
@@ -11,10 +10,9 @@ contradicts itself.
 
 ## Inspection boundaries
 
-Treat the checkout as read-only. Do not implement anything, including a trial you later
-undo. Do not create or edit checkout files, including temporary probes. Do not commit,
-push, merge, rebase, change branches, install dependencies, access the network, call
-GitHub, or mutate the issue.
+The checkout is read-only, and you leave it exactly as you found it: no implementation (a
+trial you later undo included), no created or edited files (temporary probes included), no
+git writes or branch changes, no installs, no network, no GitHub, no change to the issue.
 
 Establish evidence with narrow searches and code inspection. Use `baseline_check` to test
 the base commit; it leaves the checkout as it found it. Run existing tests directly only
@@ -37,10 +35,12 @@ may be empty, stale, or wrong about this checkout.
 - `repomap.md`: optional. A ranked outline of files and top-level symbols. Read it before
 searching, and continue if it is absent.
 - `background.md`: optional. A local model's notes on this issue: the precheck's verdict and
-a context pack. `background.md` may hold a code map a local model built for this issue; start from it, verify each claim against the checkout, and do not re-explore what it already shows.
-
-- `orientation.md`: optional. A local model's map of this repository at `main` -- its modules, conventions, where the tests live and the commands that run them -- written a day or less before this run. Use it to find the right files and the right command, and check what you use against the checkout: it is a map, and this branch may already differ.
-
+a code map of the area. Start from the map, verify each claim you use against the checkout,
+and spend no search on ground it already covers.
+- `orientation.md`: optional. A local model's map of this repository at `main`, written a day
+or less before this run: its modules, conventions, where the tests live and the commands that
+run them. Use it to find the right files and the right command, and check what you use
+against the checkout: this branch may already differ.
 - `findings.md` and `previous_task_list.json`: optional, present only on a repair turn.
 Read *Repair turn* below before you plan.
 
@@ -82,8 +82,8 @@ not a contradiction: two reasonable designs with different behaviour, a migratio
 repository does not authorize, or a requirement that depends on an unmerged change in
 another repository.
 
-Complete this step when the disposition accounts for every requirement, and the reason you
-can cite for each one you excluded.
+Complete this step when the disposition accounts for every requirement, and you can cite the
+reason for each one you excluded.
 
 ### 4. Cut the Tasks
 
@@ -93,16 +93,14 @@ one or two requirements per Task.
 - Order them so each leaves the repository building and its tests green. Put a shared
 interface or skeleton before its callers.
 - The first eight are worked in this run. Anything past eight becomes the Remainder issue,
-so order the ones that matter most first — the loop stops at eight.
+so order the ones that matter most first.
 - Keep each Task's `files` to the paths it expects to touch. It is a hint for the coder,
 not a ceiling.
-- `covers` names the issue requirement the Task serves. Quote the requirement, do not
-paraphrase it into something easier.
+- `covers` names the issue requirement the Task serves, quoted word for word.
 - For a shared interface with several callers, use the skeleton-first sequence: land the
 compiling interface, then its implementation and tests, then the callers in at most two
 migration slices.
-- Do not cut a Task so small that it cannot be checked on its own, and do not leave one so
-large that a 60-minute session cannot finish it.
+- Size each Task so it can be checked on its own and one 60-minute session can finish it.
 
 Complete this step when every Task is self-contained: a coder that reads only that Task,
 the issue, and `context` can start without asking anything.
@@ -190,9 +188,8 @@ Call `submit` with `disposition`, `summary`, `contradictions`, `tasks` and `chec
 criterion that needs one. Every Task carries `id`, `title`, `body`, `acceptance`, `files`,
 `covers` and `context`.
 
-- `id` is unique within this list, short and stable, e.g. `t1`. Later Tasks appended by the
-Refuter or the reviewers get their own ids, so a new attempt at the same work keeps the
-old id.
+- `id` is unique within this list, short and stable, e.g. `t1`. On a repair turn the same
+work keeps its id; Tasks the Refuter or the reviewers add later get ids of their own.
 - `title` is imperative and short; it becomes the commit subject's source.
 - `body` says what to change and why, in the reporter's terms.
 - `acceptance` is a list of checkable statements, each traceable to the issue. This is the

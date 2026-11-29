@@ -40,7 +40,8 @@ that write nothing. Never run `.fabro/ci.sh`, or any test or build that writes f
 4. **For a fix, attack the class.** When `bug_class` is not empty, test the class, not only the
    reported example. An instance of the class that still fails is a `not_met` error.
 5. **Answer each dispute** that is about a finding of yours. `withdrawn` when the coder is right.
-   `upheld` only with evidence you did not give before.
+   `upheld` only with `new_evidence`, a `path:N` or a command in backticks that the finding did
+   not cite before: an `upheld` without it counts as `withdrawn`.
 
 **Report every finding you can prove, not only the first.** All of them are fixed in one rework,
 so a finding you hold back costs a whole extra round.
@@ -48,8 +49,8 @@ so a finding you hold back costs a whole extra round.
 ## What counts
 
 - It belongs to this Task: the change introduces it, first makes it reachable, or leaves a goal
-  unmet. Behaviour that `git show origin/main:<path>` shows unchanged is out of scope.
-- A finding outside the files this Task changed counts only when this Task's change causes it.
+  unmet, in a file it changed or anywhere else. Behaviour that `git show origin/main:<path>`
+  shows unchanged is out of scope.
 - `error`: an acceptance statement or goal does not hold, or a careful maintainer would refuse to
   merge it (wrong behaviour, a crash, lost data, a security hole, a broken contract, a weakened
   test). `warning`: real, and worth fixing while the Task is open.

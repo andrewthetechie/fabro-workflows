@@ -10,11 +10,14 @@ answer when the run hit no wall worth a rule.
 1. **Read the run.** Call `inputs`. It returns `inputs.md`: the node the run ended at; the
     progress log (each Iteration's Task, pass/fail, rung, and its reported summary and
     learnings); the Refute rounds (each finding that became a Task, and how that Task ended);
-    and a table of every Task with source, status, Iterations, misses and highest rung.
+    and a table of every Task with source, status, Iterations, misses and highest rung (in
+    `ralph-v2`, also its Task reviews and the reason a blocked Task was blocked).
 
 2. **Find the walls.** A wall is anywhere the run lost time or made a mistake. Examine each of:
     - every Task with a miss, a failed Iteration, or more than one Iteration,
     - every Task that climbed above its first rung,
+    - every Task with more than one review or a block reason (`ralph-v2`): its Task review
+      sent it back for rework, or blocked it,
     - every Refute finding that became a Task,
     - the ending node, if the run stopped short of done.
 
@@ -29,8 +32,8 @@ answer when the run hit no wall worth a rule.
 4. **Verify against the checkout.** The repository is in the current directory. Open every
     `path:N` you cite and confirm the line exists and supports the rule. Budget: about 25 tool
     calls for the whole run. Past 20, stop verifying and `submit` what you have; a rule you
-    could not verify is dropped, not chased. Read `AGENTS.md` and
-    `CLAUDE.md`, and drop any candidate they already state; the next run reads those.
+    could not verify is dropped, not chased. Read `AGENTS.md` and `CLAUDE.md`, and drop any
+    candidate they already state; the next run reads those.
 
 5. **Submit.** Keep at most five entries; three strong ones beat five weak ones. Call
     `submit` with `{"learnings": [...]}`; it checks the shape and names what to fix. Your only

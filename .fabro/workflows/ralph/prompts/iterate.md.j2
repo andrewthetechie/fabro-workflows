@@ -35,8 +35,7 @@ Authority runs Task, then plan, then issue.
 Think in a loop of three: the next acceptance statement, the edit, the check.
 
 Every changed line implements, integrates, or verifies this Task. That includes necessary
-caller updates, registration, and tests, even when `.files` omits them. A file the Task
-names is not open for unrelated edits.
+caller updates, registration, and tests, even when `.files` omits them.
 
 Match existing patterns, behaviour outside the Task, and repository structure; use the
 existing helpers and generated types. Refactors, consistency changes, and library
@@ -64,13 +63,14 @@ Run `task_check`. It runs the checks and tests the Task validation gate will sel
 your diff, so it shows exactly what will be judged. A `done` submission ends on that green
 check, not on an edit.
 
+Review the complete diff against the Task (`git diff`, `git diff --stat`, `git status -s`, and
+any new files, which an ordinary diff omits): every hunk must trace to a statement or to
+necessary integration.
+
 Then choose one status:
 
 - `done`: `task_check` passes, and each acceptance statement holds, which you show by
-  pairing it with the test, command output, or diff line that proves it. Then review the
-  complete diff against the Task (`git diff`, `git diff --stat`, `git status -s`, and any
-  new files, which an ordinary diff omits): every hunk must trace to a statement or to
-  necessary integration.
+  pairing it with the test, command output, or diff line that proves it.
 - `progress`: something is left. Say precisely what, and leave the checkout building. The
   next Iteration starts from your tree.
 

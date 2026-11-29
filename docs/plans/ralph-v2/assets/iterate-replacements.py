@@ -30,7 +30,7 @@ EDITS = [
         "Iteration, warnings included, and fix the whole class when one is named. When you can show that\n"
         "a finding is wrong, dispute it instead: give a `path:N` or a command in backticks. The next\n"
         "review must then withdraw it or bring new evidence. A dispute without evidence is an unanswered\n"
-        "finding. Do not change correct code to please a finding you can disprove.\n",
+        "finding.\n",
     ),
     (  # 3. the new optional fields
         "Add the optional `blocked` object, with status `progress`, only when this Iteration could\n"
