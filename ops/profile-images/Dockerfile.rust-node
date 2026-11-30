@@ -1,5 +1,6 @@
 # fabro-rust-node:local -- sandbox profile image for the `rust-node` environment
-# (the three writers-app automations).
+# (the writers-app and flakeradar automations). The caches are warmed from
+# writers-app; flakeradar supplies the PostgreSQL requirement.
 #
 #   built by build-images.sh; see Dockerfile.python for why the context matters
 
@@ -9,11 +10,11 @@
 # Separate stage so the tracked source that cargo needs to parse writers-app's
 # manifest never reaches a layer of the shipped image. Only the registry is
 # copied forward.
-FROM rust:1.98.1-trixie AS cargo-warm
+FROM rust:1.100.0-trixie AS cargo-warm
 COPY warm/src/ /src/
 RUN cd /src/src-tauri && cargo fetch && du -sh /usr/local/cargo/registry
 
-FROM rust:1.98.1-trixie
+FROM rust:1.100.0-trixie
 
 # ---------------------------------------------------------------------------
 # Locale -- see common.env.md
@@ -29,13 +30,16 @@ ENV LANG=C.UTF-8 \
 ARG GH_VERSION=2.100.0
 # writers-app's CI uses dtolnay/rust-toolchain@stable, so clippy/rustc here must
 # track current stable or lints diverge (1.99 added assert_is_empty and stopped
-# firing float_cmp on literals; the 1.98.1 image passed what CI rejected). The
-# official rust:1.99.0-trixie tag was not published yet (2026-10-01), so rustup
-# installs it over the 1.98.1 base. Drop the rustup step once the tag exists.
-ARG RUST_VERSION=1.99.0
-# .github/workflows/ci.yml sets up node-version: 22 in every job that touches the
-# frontend, and release.yml does the same.
-ARG NODE_VERSION=22.23.2
+# firing float_cmp on literals; an older image passed what CI rejected). flakeradar's
+# rust-toolchain.toml pins the same 1.100.1. The official rust:1.100.1-trixie tag was
+# not published yet (2026-11-29), so rustup installs it over the 1.100.0 base. Drop
+# the rustup step once the tag exists.
+ARG RUST_VERSION=1.100.1
+# writers-app's .nvmrc, engines.node and setup-node action all say 26, and so do
+# flakeradar's workflows.
+ARG NODE_VERSION=26.13.1
+# flakeradar's CI service is `postgres:19-alpine`.
+ARG PG_MAJOR=19
 
 # ---------------------------------------------------------------------------
 # Toolchain
@@ -46,7 +50,7 @@ ARG NODE_VERSION=22.23.2
 # ./.fabro/ci.sh timeout.
 #
 # Node comes from the official tarball now, not from Debian's `nodejs` package.
-# trixie ships 20.19.2, and writers-app's CI pins 22 -- so ci.sh's typecheck,
+# trixie ships 20.19.2, and writers-app's CI then pinned 22 -- so ci.sh's typecheck,
 # lint, test:unit and build have been running on a different major from the CI
 # they are written to mirror. `npm` moves with it: the Debian package carried
 # npm 9.2.0 against node 20, which is not a pairing npm itself ships.
@@ -55,11 +59,13 @@ ARG NODE_VERSION=22.23.2
 # pulls speech-dispatcher-sys, whose build.rs links libspeechd and runs bindgen (which
 # needs libclang). writers-app's ci.yml installs the same pair (cff86acd); without them
 # clippy and nextest fail in that build script and validate cannot pass.
+# libatomic1: Node 26's Linux binaries link libatomic.so.1. build-essential pulls it
+# in today; it is named so that a package change cannot take Node with it.
 RUN apt-get update && apt-get install -y --no-install-recommends git jq curl xz-utils sqlite3 ripgrep \
     wget file build-essential pkg-config \
     libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
     librsvg2-dev libssl-dev libxdo-dev libsoup-3.0-dev \
-    libspeechd-dev libclang-dev \
+    libspeechd-dev libclang-dev libatomic1 gnupg ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
   && rustup toolchain install ${RUST_VERSION} --profile minimal -c rustfmt -c clippy \
   && rustup default ${RUST_VERSION} \
@@ -94,6 +100,37 @@ RUN apt-get update && apt-get install -y --no-install-recommends git jq curl xz-
 # the 1.2 GB registry copy.
 ARG NEXTEST_VERSION=0.9.151
 ARG NEXTEST_SHA256=1d4ce302b820c41f4b89c5fb9bce45f0f0c94882c1cf08fc360caf08be6e7df4
+
+# cargo-audit, from the prebuilt static tarball. Both repositories' ci.sh run
+# `cargo audit`, and their setup.sh `cargo install`s it when it is absent -- minutes
+# of compile in every run. writers-app and flakeradar CI pin this version. Same pair
+# as Dockerfile.python-node; bump them together.
+ARG CARGO_AUDIT_VERSION=0.23.0
+ARG CARGO_AUDIT_SHA256=4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+
+# ---------------------------------------------------------------------------
+# PostgreSQL 19 -- see Dockerfile.python-node for why it lives in the image
+# ---------------------------------------------------------------------------
+# flakeradar's Rust suite needs a server, and its .fabro/ensure-postgres.sh prefers
+# fabro-pg-ensure. Without one in the image, setup.sh apt-installs trixie's
+# PostgreSQL 17 in every run, two majors behind the `postgres:19-alpine` service CI
+# tests against. writers-app starts no server and pays only the image layer.
+RUN install -d /usr/share/postgresql-common/pgdg \
+  && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+       https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+       > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends "postgresql-${PG_MAJOR}" "postgresql-client-${PG_MAJOR}" \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY fabro-pg-ensure.sh /usr/local/bin/fabro-pg-ensure
+RUN chmod +x /usr/local/bin/fabro-pg-ensure
+
+ENV PGDATA=/var/lib/postgresql/fabro
+RUN mkdir -p "$PGDATA" && chown postgres:postgres "$PGDATA" && chmod 0700 "$PGDATA" \
+  && su postgres -s /bin/sh -c "/usr/lib/postgresql/${PG_MAJOR}/bin/initdb -D '$PGDATA' -U postgres --auth=trust --auth-host=trust --encoding=UTF8 --locale=C.UTF-8" >/dev/null \
+  && echo "postgres ${PG_MAJOR} cluster initialised at $PGDATA"
 
 # ---------------------------------------------------------------------------
 # Codegraph -- the code index backend (ADR 0014 / docs/code-context C5)
@@ -141,6 +178,13 @@ RUN curl -fsSL -o /tmp/nextest.tgz "https://github.com/nextest-rs/nextest/releas
  && tar -xzf /tmp/nextest.tgz -C /usr/local/bin cargo-nextest \
  && rm /tmp/nextest.tgz \
  && cargo nextest --version
+
+# cargo-audit (see the ARG definitions above).
+RUN curl -fsSL -o /tmp/audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}.tgz" \
+ && echo "${CARGO_AUDIT_SHA256}  /tmp/audit.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/audit.tgz -C /usr/local/bin --strip-components=1 "cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}/cargo-audit" \
+ && rm /tmp/audit.tgz \
+ && cargo audit --version
 
 # The wrapper agents call instead of codegraph directly (docs/code-context C2).
 COPY fabro-code /usr/local/bin/fabro-code

@@ -78,6 +78,12 @@ NEXTEST_VERSION_RUSTGAME=$(sed -n 's/^ARG NEXTEST_VERSION=//p' "$HERE/Dockerfile
 [ "$NEXTEST_VERSION" = "$NEXTEST_VERSION_RUSTGAME" ] \
   || { echo "ERROR: NEXTEST_VERSION differs between Dockerfile.rust-node ($NEXTEST_VERSION) and Dockerfile.rust-game ($NEXTEST_VERSION_RUSTGAME)" >&2; exit 1; }
 
+# cargo-audit is pinned in the same two Dockerfiles that carry it; the same rule.
+CARGO_AUDIT_VERSION=$(sed -n 's/^ARG CARGO_AUDIT_VERSION=//p' "$HERE/Dockerfile.rust-node")
+CARGO_AUDIT_VERSION_PYNODE=$(sed -n 's/^ARG CARGO_AUDIT_VERSION=//p' "$HERE/Dockerfile.python-node")
+[ "$CARGO_AUDIT_VERSION" = "$CARGO_AUDIT_VERSION_PYNODE" ] \
+  || { echo "ERROR: CARGO_AUDIT_VERSION differs between Dockerfile.rust-node ($CARGO_AUDIT_VERSION) and Dockerfile.python-node ($CARGO_AUDIT_VERSION_PYNODE)" >&2; exit 1; }
+
 # To stderr, not stdout: sync_repo and assemble_context are read with $(...)
 # and anything they print on stdout becomes part of the sha or the context path.
 log() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
@@ -247,7 +253,8 @@ verify_image() {
   # `cargo nextest`, which cargo dispatches to `cargo-nextest` on PATH and which
   # exits 101 when it is absent.
   log "verify $tag: tools check, offline"
-  if docker run --rm --network=none -e NEXTEST_VERSION="$NEXTEST_VERSION" --entrypoint bash "$tag" -c '
+  if docker run --rm --network=none -e NEXTEST_VERSION="$NEXTEST_VERSION" \
+      -e CARGO_AUDIT_VERSION="$CARGO_AUDIT_VERSION" --entrypoint bash "$tag" -c '
         set -eu
         rg --version | head -1
         if [ "'"$tag"'" = fabro-ts:local ]; then command -v node >/dev/null || { echo "no node"; exit 1; }; fi
@@ -299,6 +306,10 @@ verify_image() {
           echo "speech-dispatcher $(pkg-config --modversion speech-dispatcher)"
           ls /usr/lib/llvm-*/lib/libclang*.so* >/dev/null 2>&1 || { echo "no libclang"; exit 1; }
           echo "libclang ok"
+          cargo audit --version | grep -qwF "$CARGO_AUDIT_VERSION" \
+            || { echo "cargo-audit is not $CARGO_AUDIT_VERSION"; exit 1; }
+          # flakeradar shares this image and its suite needs the server.
+          command -v fabro-pg-ensure >/dev/null || { echo "no fabro-pg-ensure"; exit 1; }
         fi
         if [ "'"$repo"'" = lawncare-saas ]; then
           # ADR 0029: the repository'"'"'s .fabro/ci.sh calls these once Cargo.toml exists.
@@ -307,7 +318,8 @@ verify_image() {
             "cargo-nextest ${NEXTEST_VERSION}"|"cargo-nextest ${NEXTEST_VERSION} "*) echo "nextest ${NEXTEST_VERSION}" ;;
             *) echo "nextest: ${got:-<nothing>} (want cargo-nextest ${NEXTEST_VERSION})"; exit 1 ;;
           esac
-          cargo audit --version
+          cargo audit --version | grep -qwF "$CARGO_AUDIT_VERSION" \
+            || { echo "cargo-audit is not $CARGO_AUDIT_VERSION"; exit 1; }
           cargo fmt --version
           cargo clippy --version
           echo "rustc $(rustc --version)"

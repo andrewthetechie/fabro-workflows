@@ -8,9 +8,9 @@ dependency caches, and — where its tests need one — a PostgreSQL server.
 | Environment id | Repository | Image tag | Base | Toolchain | Database |
 |---|---|---|---|---|---|
 | `python` | jelly-swipe | `fabro-python:local` | `python:3.13.15-trixie` | python 3.13.15, **node 20.19.5**, uv | — |
-| `python-node` | lawncare-saas | `fabro-python-node:local` | `node:22.23.2-bookworm-slim` | node 22.23.2, uv + **baked CPython 3.13**, **rust 1.99.0**, cargo-nextest 0.9.151, cargo-audit 0.22.2 (ADR 0029 port) | **PostgreSQL 17** |
-| `ts` | womens-fantasy-sports | `fabro-ts:local` | `oven/bun:1.4.2` | bun 1.4.2, **uv + baked CPython 3.14** | **PostgreSQL 18** |
-| `rust-node` | writers-app | `fabro-rust-node:local` | `rust:1.98.1-trixie` | rust 1.99.0 (rustup over base), **node 22.23.2**, cargo-nextest 0.9.151 | — |
+| `python-node` | lawncare-saas | `fabro-python-node:local` | `node:26.13.1-bookworm-slim` | node 26.13.1, uv + **baked CPython 3.13**, **rust 1.100.0**, cargo-nextest 0.9.151, cargo-audit 0.23.0 (ADR 0029 port) | **PostgreSQL 17** |
+| `ts` | womens-fantasy-sports | `fabro-ts:local` | `oven/bun:1.4.5` | bun 1.4.5, **node 26.13.1**, **uv + baked CPython 3.14** | **PostgreSQL 18** |
+| `rust-node` | writers-app, flakeradar | `fabro-rust-node:local` | `rust:1.100.0-trixie` | rust 1.100.1 (rustup over base), **node 26.13.1**, cargo-nextest 0.9.151, cargo-audit 0.23.0 | **PostgreSQL 19** |
 | `rust-game` | space-game | `fabro-rust-game:local` | `rust:1.99.1-trixie` | rust 1.99.1 (base tag carries the pin), wasm32 target, cargo-nextest 0.9.151, just 1.59.0, taplo 0.10.0, typos 1.52.2, actionlint 1.7.11, cargo-deny 0.22.0, **Bevy system libs (udev, Wayland, xkbcommon, ALSA) + Mesa lavapipe** | — |
 
 Every image contains `git`, `jq`, `gh` (v2.100.0), `bash`, `rg`, `fabro-code` and `fabro-io`:
@@ -29,7 +29,7 @@ node 20 against a CI that pins 22, and neither node-based image had a Python its
 repo could use.
 The fourth followed on 2026-10-03: fabro-ts had only bun, so vitest ran on Bun's
 runtime and every womens-fantasy-sports frontend test failed in worker setup once
-vitest reached 5.0.1. The repo's CI pins node 24 for that job, and so does the image.
+vitest reached 5.0.1. The image tracks the node major the repo's CI pins for that job.
 The verify step's tools check fails a fabro-ts build with no real Node. `fabro-rust-node`
 carries `cargo-nextest` pinned to 0.9.151 for the same reason: writers-app's `ci.yml`
 runs `cargo nextest run --all-features --profile ci`, so that repository's `.fabro/ci.sh`

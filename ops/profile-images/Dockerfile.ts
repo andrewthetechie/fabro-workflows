@@ -3,7 +3,7 @@
 #
 #   built by build-images.sh; see Dockerfile.python for why the context matters
 
-FROM oven/bun:1.4.2
+FROM oven/bun:1.4.5
 
 # ---------------------------------------------------------------------------
 # Locale -- see common.env.md
@@ -21,8 +21,9 @@ ARG GH_VERSION=2.100.0
 # is postgres:18, and backup-bats.yml pins the same fixture image.
 ARG PYTHON_VERSION=3.14
 ARG PG_MAJOR=18
-# .github/workflows/test-frontend.yml sets up node-version: 24 (see Toolchain).
-ARG NODE_VERSION=24.21.0
+# .github/workflows/test-frontend.yml sets up node-version: 26 and bun-version: 1.4.5
+# (the base tag above). Both moved with the repository's Renovate round, 2026-11-29.
+ARG NODE_VERSION=26.13.1
 
 # ---------------------------------------------------------------------------
 # Toolchain
@@ -45,8 +46,11 @@ ARG NODE_VERSION=24.21.0
 # ripgrep: pebble's system prompt tells the model to prefer `rg`, and with no rg
 # every such shell call failed with exit 127 (docs/coder-tweaks
 # result-2026-10-03.txt). The native grep tool and `fabro-code search` use it too.
+#
+# libatomic1: Node 26's Linux binaries link libatomic.so.1, and this base carries no
+# compiler that would pull it in.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git jq curl ca-certificates gnupg sqlite3 ripgrep \
+      git jq curl ca-certificates gnupg sqlite3 ripgrep libatomic1 \
   && curl -LsSf https://astral.sh/uv/install.sh | sh \
   && curl -fsSL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
   && tar -xzf /tmp/gh.tgz -C /usr/local --strip-components=1 && rm /tmp/gh.tgz \
