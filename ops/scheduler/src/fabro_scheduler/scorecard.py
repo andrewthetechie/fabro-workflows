@@ -218,6 +218,21 @@ class RefuteLine:
 
 
 @dataclass(frozen=True)
+class PlanCoverageLine:
+    """Plan criterion coverage over the window's runs (issue #74, shadow).
+
+    `runs` have a `plan_uncovered` from a ready plan; a run with none is not counted at all.
+    A measurement only: the gate routes nothing on it.
+    """
+
+    runs: int = 0
+    uncovered: int = 0  # runs with an acceptance criterion no Task covers
+    merged: int = 0  # ... whose PR the workflow merged
+    not_met: int = 0  # ... where the Refuter ruled an uncovered criterion not_met
+    unmeasured: int = 0  # runs whose gate published -1
+
+
+@dataclass(frozen=True)
 class FinalValidationRow:
     """Final validation (`open_pr_prep`): runs that reached it and their first verdict."""
 
@@ -293,6 +308,7 @@ class Scorecard:
     sharpen_unapplied: int = 0
     sharpen_prs: int = 0
     sharpen_merged: int = 0
+    plan_coverage: PlanCoverageLine = field(default_factory=PlanCoverageLine)
 
     @property
     def merge_rate(self) -> float | None:
@@ -348,6 +364,7 @@ def compute(
     ttm: dict[str, list[float]] = {"architecture": [], "other": []}
     repo_prs: Counter[str] = Counter()
     repo_merged: Counter[str] = Counter()
+    merged_run_ids: set[str] = set()  # every run of a PR the workflow merged
     for key, runs in pr_runs.items():
         fact = facts.get(key)
         released_merged = any(run["merged"] for run in runs)
@@ -362,6 +379,7 @@ def compute(
         if by_workflow:
             merged_workflow += 1
             repo_merged[key[0]] += 1
+            merged_run_ids.update(run["run_id"] for run in runs)
             if is_arch:
                 arch_merged += 1
             else:
@@ -521,6 +539,7 @@ def compute(
         sharpen_unapplied=sum(1 for row in rows.sharpen if row["state"] in UNAPPLIED_STATES),
         sharpen_prs=len(sharpen_pr_keys),
         sharpen_merged=sharpen_merged,
+        plan_coverage=_plan_coverage_line(summaries.values(), merged_run_ids),
     )
 
 
@@ -797,6 +816,9 @@ def to_markdown(card: Scorecard) -> str:
         f" fix turns {card.refute.fix_turns}, cleared {card.refute.fix_cleared} |",
         f"| Sharpened | applied {card.sharpen_applied}, released unapplied {card.sharpen_unapplied};"
         f" applied issues' PRs merged {card.sharpen_merged} of {card.sharpen_prs} |",
+        f"| Plan coverage (shadow) | runs {card.plan_coverage.runs}: uncovered {card.plan_coverage.uncovered}"
+        f" (merged {card.plan_coverage.merged}, Refuter not_met on an uncovered criterion"
+        f" {card.plan_coverage.not_met}), not measured {card.plan_coverage.unmeasured} |",
         f"| Refuter CI-credited criteria (first verdicts) | {card.refute.first_ci_credited} over"
         f" {card.refute.first_ci_credited_runs} runs |",
         "| Refuter hygiene rulings: hits cleared / unsure / tampering |"
@@ -1555,6 +1577,20 @@ def _task_review_line(
             for node in TASK_REVIEW_BOX_NODES
         },
         plan_types=dict(plan_types.most_common()),
+    )
+
+
+def _plan_coverage_line(
+    rows: Iterable[sqlite3.Row], merged_run_ids: set[str]
+) -> PlanCoverageLine:
+    measured = [row for row in rows if row["plan_uncovered"] is not None]
+    uncovered = [row for row in measured if row["plan_uncovered"] > 0]
+    return PlanCoverageLine(
+        runs=len(measured),
+        uncovered=len(uncovered),
+        merged=sum(1 for row in uncovered if row["run_id"] in merged_run_ids),
+        not_met=sum(1 for row in uncovered if (row["plan_uncovered_not_met"] or 0) > 0),
+        unmeasured=sum(1 for row in measured if row["plan_uncovered"] == -1),
     )
 
 

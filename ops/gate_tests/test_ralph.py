@@ -5,10 +5,11 @@ rather than the text, because a wrong route is invisible to `fabro validate`."""
 
 import json
 import re
+import sys
 import time
 import tomllib
 
-from harness import (ORIG_PATH, RAPH, SHARED, WF, cat, count, edges, extract, git,
+from harness import (ORIG_PATH, RAPH, REPO_ROOT, SHARED, WF, cat, count, edges, extract, git,
                      grep, head1, jq, jq_n, lastjson, mkreadok, present, rebase, rm,
                      routing_check, run, run_files, sh, rm_glob, stage, stub, syntax_ok, which,
                      write)
@@ -243,6 +244,203 @@ def test_ralph_plan_gate_size(ck, tmp_path):
     ck("pg size keep: the first plan stands", "ready", ctx(lastjson(r.out), "plan_status"))
     ck("pg size keep: plan_size.json is untouched", "keep", size(".oversized[0].id"))
     ck("pg size keep: plan_oversized 0", "0", ctx(lastjson(r.out), "plan_oversized"))
+
+
+def test_ralph_plan_gate_coverage(ck, tmp_path):
+    """Issue #74 (shadow): plan_gate counts the acceptance criteria no Task's `covers` (or
+    `checks`) quotes, writes plan_coverage.json and publishes plan_uncovered. It routes
+    nothing on it; a parse failure publishes -1; the KEEP path keeps the first pass's count.
+    The script is byte-identical in ralph-v2 (R10), so these cases cover both arms."""
+    T = tmp_path / "ralph-plan-coverage"
+    gate = stage_r(ck, "plan_gate", T)
+    mkreadok(T, "ok1")
+    st = {}
+    BODY = ("## Summary\nx\n\n## Acceptance criteria\n"
+            "- The gate writes plan_coverage.json.\n"
+            "- A criterion about routing.\n"
+            "- make check passes.\n\n"
+            "## Post-deploy checks\n- Deploy the scheduler.\n\n"
+            "## Human actions\n- Review the PR.\n")
+
+    def task(i, covers):
+        return jq_n('{id:$i,title:("Title " + $i),body:"b",acceptance:["a"],files:[],covers:$c,context:"## Plan\n1. path:1-2 do it"}',
+                    "--arg", "i", i, "--argjson", "c", json.dumps(covers))
+
+    ISSUE = object()  # "write the issue from `body`"
+
+    def go(tasks, body=BODY, checks=None, issue=ISSUE):
+        for p in list(T.glob("*.json")) + [T / "plan_attempts"]:
+            rm(p)
+        if issue is ISSUE:
+            write(T / "issue.json", jq_n('{number:74,title:"t",body:$b,labels:[]}', "--arg", "b", body) + "\n")
+        elif issue is not None:
+            write(T / "issue.json", issue)
+        cj = "[]" if checks is None else json.dumps(checks)
+        doc = jq_n('{disposition:"ready",summary:"s",contradictions:[],checks:$c,tasks:$t}',
+                   "--argjson", "t", "[" + ",".join(tasks) + "]", "--argjson", "c", cj)
+        write(T / "task_list.json", jq("._io.visit=$v", doc, args=["--arg", "v", "ok1"], raw=False, pipe=True) + "\n")
+        r = sh(gate)
+        st.update(out=r.out, rc=r.rc, j=lastjson(r.out))
+
+    cov = lambda f: jq(f, file=T / "plan_coverage.json")
+    pu = lambda: ctx(st["j"], "plan_uncovered")
+
+    # All three covered, across two Tasks.
+    go([task("t1", ["The gate writes plan_coverage.json.", "A criterion about routing."]),
+        task("t2", ["make check passes."])])
+    ck("cov all: exits 0", "0", st["rc"])
+    ck("cov all: still ready", "ready", ctx(st["j"], "plan_status"))
+    ck("cov all: three criteria", "3", cov(".criteria"))
+    ck("cov all: three covered", "3", cov(".covered"))
+    ck("cov all: none uncovered", "0", cov(".uncovered | length"))
+    ck("cov all: plan_uncovered 0", "0", pu())
+    ck("cov all: post-deploy checks and human actions excluded", "[]", ctx(st["j"], "plan_uncovered_criteria"))
+    ck("cov all: one routing object", "1", count("context_updates", st["out"]))
+
+    # One criterion no Task covers.
+    go([task("t1", ["The gate writes plan_coverage.json.", "A criterion about routing."])])
+    ck("cov one: plan_uncovered 1", "1", pu())
+    ck("cov one: the uncovered text", "make check passes.", cov(".uncovered[0]"))
+    ck("cov one: routing unchanged", "ready", ctx(st["j"], "plan_status"))
+
+    # A paraphrased covers does not match (containment, not judgement).
+    go([task("t1", ["The gate writes plan_coverage.json.", "routing is unchanged", "make check passes."])])
+    ck("cov paraphrase: the reworded criterion is uncovered", "1", pu())
+    ck("cov paraphrase: it is the routing one", "A criterion about routing.", cov(".uncovered[0]"))
+
+    # A checks entry naming the criterion counts as coverage.
+    go([task("t1", ["The gate writes plan_coverage.json.", "make check passes."])],
+       checks=[{"criterion": "A criterion about routing.", "command": "make test"}])
+    ck("cov checks: the checks entry covers it", "0", pu())
+    ck("cov checks: three covered", "3", cov(".covered"))
+
+    # Markup and whitespace are normalised on both sides: list and checkbox markers, tabs and
+    # line breaks.
+    go([task("t1", ["- [ ] Alpha is done", "* beta\tis\ndone", "2. Gamma is done."])],
+       body="## Acceptance criteria\n- [ ] Alpha is done and logged.\n* [x] Beta is done.\n- [X] Gamma  is done.\n")
+    ck("cov norm: three criteria", "3", cov(".criteria"))
+    ck("cov norm: all covered", "0", pu())
+
+    # A wrapped bullet is one criterion, and so is a bullet with sub-bullets.
+    WRAP = ("## Acceptance criteria\n- The command must\n  reject empty input with exit 2.\n"
+            "- Parent:\n  - child one\n  - child two\n- Zeta is done\n  on two lines.\n")
+    go([task("t1", ["reject empty input with exit 2.", "child two"])], body=WRAP)
+    ck("cov wrap: three criteria", "3", cov(".criteria"))
+    ck("cov wrap: a continuation quote covers its bullet", "1", pu())
+    ck("cov wrap: the uncovered text is whole, on one line", "Zeta is done on two lines.", cov(".uncovered[0]"))
+
+    # The heading and list forms real issues use.
+    for name, body in (
+        ("crlf", "## Acceptance criteria\r\n\r\n- Alpha.\r\n- Beta.\r\n"),
+        ("title case", "## Acceptance Criteria\n- Alpha.\n- Beta.\n"),
+        ("colon", "## Acceptance criteria: \n- Alpha.\n- Beta.\n"),
+        ("short", "## Acceptance\n- Alpha.\n- Beta.\n"),
+        ("parenthesis", "## Acceptance criteria (once decided)\n- Alpha.\n- Beta.\n"),
+        ("level 3", "### Acceptance criteria\n- Alpha.\n- Beta.\n### Notes\n- Not one.\n"),
+        ("numbered", "## Acceptance criteria\n1. Alpha.\n2) Beta.\n"),
+        ("plus", "## Acceptance criteria\n+ Alpha.\n+ Beta.\n"),
+        ("two sections", "## Acceptance criteria\n- Alpha.\n## Notes\n- Not one.\n## Acceptance criteria (more)\n- Beta.\n"),
+        ("h1 ends it", "## Acceptance criteria\n- Alpha.\n- Beta.\n# Appendix\n- Not one.\n"),
+        ("fences", "```\n## Acceptance criteria\n- Not one.\n```\n## Acceptance criteria\n- Alpha.\n```yaml\n## still fenced\n- Not one.\n```\n- Beta.\n"),
+        ("tilde fence", "## Acceptance criteria\n- Alpha.\n~~~\n```\n- Not one.\n~~~\n- Beta.\n"),
+        ("excluded subsections", "## Acceptance criteria\n- Alpha.\n### Post-deploy checks\n- Not one.\n### Human actions\n- Not one.\n### Backend\n- Beta.\n"),
+        ("empty bullet", "## Acceptance criteria\n- [ ] \n- Alpha.\n- Beta.\n"),
+        ("deeper heading in an excluded subsection",
+         "## Acceptance criteria\n- Alpha.\n### Post-deploy checks\n#### Staging\n- Not one.\n### Backend\n- Beta.\n"),
+        ("four-backtick fence",
+         "## Acceptance criteria\n- Alpha.\n````\n```\n- Not one.\n```\n````\n- Beta.\n"),
+        ("a fence is not closed by one with an info string",
+         "## Acceptance criteria\n- Alpha.\n```\n```yaml\n- Not one.\n```\n- Beta.\n"),
+    ):
+        go([task("t1", ["nothing matches this"])], body=body)
+        ck(f"cov {name}: the two criteria", '["Alpha.","Beta."]', cov(".uncovered | tojson"))
+
+    # A line that only starts with inline code opens no fence.
+    go([task("t1", ["nothing matches this"])], body="## Acceptance criteria\n- Alpha.\n```x``` is the flag.\n- Beta.\n")
+    ck("cov inline code: both criteria", '["Alpha. ```x``` is the flag.","Beta."]', cov(".uncovered | tojson"))
+
+    # What Markdown keeps inside a list item stays in the criterion: sub-items after a blank
+    # line, text around an indented fence, and an unindented wrap.
+    for name, body, want in (
+        ("blank before sub-items", "## Acceptance criteria\n- Parent:\n\n  - child one\n\nProse after.\n", "Parent: - child one"),
+        ("indented fence", "## Acceptance criteria\n- Run this:\n  ```sh\n  - not text\n  ```\n  and it exits 0.\n", "Run this: and it exits 0."),
+        ("lazy wrap", "## Acceptance criteria\n- The command must\nreject empty input.\n", "The command must reject empty input."),
+    ):
+        go([task("t1", ["nothing matches this"])], body=body)
+        ck(f"cov {name}: one whole criterion", json.dumps([want], separators=(",", ":")), cov(".uncovered | tojson"))
+
+    # The scheduler's join repeats the gate's `norm` in Python; the two must agree.
+    sys.path.append(str(REPO_ROOT / "ops/scheduler/src"))
+    from fabro_scheduler.summary import _normal_criterion
+    script = extract(RAPH, "plan_gate")
+    norm = script[script.index("def unmark:"):script.index("def depth:")]
+    for text in ("- [ ] Alpha  is\tDONE.", "* [x] b", "12) c\nd ", "+ [X]", "[x](url) link", "  - - e", "[] f", "plain `Text`"):
+        ck(f"cov norm parity: {text!r}", json.loads(jq_n(norm + " $t | norm", "--arg", "t", text)), _normal_criterion(text))
+
+    # A criterion the coverage pass cannot see is not full coverage: -1, with the reason.
+    for name, body in (
+        ("no heading", "## Summary\nno criteria here\n"),
+        ("no bullets", "## Acceptance criteria\nProse only.\n"),
+    ):
+        go([task("t1", ["anything"])], body=body)
+        ck(f"cov {name}: plan_uncovered -1", "-1", pu())
+        ck(f"cov {name}: the reason", "no acceptance criteria", cov(".error")[:22])
+        ck(f"cov {name}: still ready", "ready", ctx(st["j"], "plan_status"))
+    for name, issue in (("missing issue.json", None), ("corrupt issue.json", "{not json"), ("empty issue.json", "")):
+        go([task("t1", ["anything"])], issue=issue)
+        ck(f"cov {name}: plan_uncovered -1", "-1", pu())
+        ck(f"cov {name}: exits 0", "0", st["rc"])
+
+    # The uncovered texts are published for the scheduler's join: at most 20, each cut at 300.
+    go([task("t1", ["Alpha."])], body="## Acceptance criteria\n- Alpha.\n- Say \"hi\" to `x`.\n- " + "z" * 400 + "\n")
+    ck("cov publish: the two texts", '["Say \\"hi\\" to `x`.","' + "z" * 300 + '"]', ctx(st["j"], "plan_uncovered_criteria"))
+    go([task("t1", ["Alpha."])], body="## Acceptance criteria\n" + "".join(f"- item {i}.\n" for i in range(25)))
+    ck("cov publish cap: the count is whole", "25", pu())
+    ck("cov publish cap: twenty texts", "20", str(len(json.loads(ctx(st["j"], "plan_uncovered_criteria")))))
+
+    # A parse failure publishes -1 and the run goes on ready (checks is not shape-validated).
+    go([task("t1", ["The gate writes plan_coverage.json."])], checks={"a": 1})
+    ck("cov parse fail: plan_uncovered -1", "-1", pu())
+    ck("cov parse fail: still ready", "ready", ctx(st["j"], "plan_status"))
+    ck("cov parse fail: exits 0", "0", st["rc"])
+
+    # The KEEP path keeps the first pass's coverage file and count.
+    go([task("t1", ["The gate writes plan_coverage.json."])])
+    ck("cov keep setup: two uncovered", "2", pu())
+    write(T / "plan_review/previous_task_list.json", "{}\n")
+    write(T / "task_list.json", jq_n('{disposition:"ready",summary:"s",contradictions:[],tasks:[]}') + "\n")
+    rm(T / "plan_attempts")
+    sh(gate)
+    r = sh(gate)
+    ck("cov keep: the first plan stands", "ready", ctx(lastjson(r.out), "plan_status"))
+    ck("cov keep: plan_uncovered is the first pass's count", "2", ctx(lastjson(r.out), "plan_uncovered"))
+    ck("cov keep: plan_coverage.json untouched", "2", cov(".uncovered | length"))
+    ck("cov keep: the texts are republished", '["A criterion about routing.","make check passes."]',
+       ctx(lastjson(r.out), "plan_uncovered_criteria"))
+
+    # KEEP after a first pass that could not measure stays -1; with no file at all it is 0.
+    def keep():
+        write(T / "plan_review/previous_task_list.json", "{}\n")
+        write(T / "task_list.json", jq_n('{disposition:"ready",summary:"s",contradictions:[],tasks:[]}') + "\n")
+        rm(T / "plan_attempts")
+        sh(gate)
+        return lastjson(sh(gate).out)
+
+    go([task("t1", ["anything"])], checks={"a": 1})
+    ck("cov keep after failure: plan_uncovered -1", "-1", ctx(keep(), "plan_uncovered"))
+    go([task("t1", ["anything"])])
+    write(T / "plan_coverage.json", "")
+    ck("cov keep over an empty file: plan_uncovered -1", "-1", ctx(keep(), "plan_uncovered"))
+    go([task("t1", ["anything"])])
+    rm(T / "plan_coverage.json")
+    ck("cov keep with no file: plan_uncovered 0", "0", ctx(keep(), "plan_uncovered"))
+
+    # A non-ready plan publishes the empty values.
+    write(T / "task_list.json", jq("._io.visit=$v", jq_n('{disposition:"redundant",summary:"s",contradictions:[],tasks:[]}'), args=["--arg", "v", "ok1"], raw=False, pipe=True) + "\n")
+    rm(T / "plan_review/previous_task_list.json")
+    j = lastjson(sh(gate).out)
+    ck("cov redundant: plan_uncovered 0", "0", ctx(j, "plan_uncovered"))
+    ck("cov redundant: no texts", "[]", ctx(j, "plan_uncovered_criteria"))
 
 
 def test_ralph_edges(ck):
