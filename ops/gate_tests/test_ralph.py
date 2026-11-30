@@ -5,10 +5,11 @@ rather than the text, because a wrong route is invisible to `fabro validate`."""
 
 import json
 import re
+import sys
 import time
 import tomllib
 
-from harness import (ORIG_PATH, RAPH, SHARED, WF, cat, count, edges, extract, git,
+from harness import (ORIG_PATH, RAPH, REPO_ROOT, SHARED, WF, cat, count, edges, extract, git,
                      grep, head1, jq, jq_n, lastjson, mkreadok, present, rebase, rm,
                      routing_check, run, run_files, sh, rm_glob, stage, stub, syntax_ok, which,
                      write)
@@ -344,9 +345,37 @@ def test_ralph_plan_gate_coverage(ck, tmp_path):
         ("tilde fence", "## Acceptance criteria\n- Alpha.\n~~~\n```\n- Not one.\n~~~\n- Beta.\n"),
         ("excluded subsections", "## Acceptance criteria\n- Alpha.\n### Post-deploy checks\n- Not one.\n### Human actions\n- Not one.\n### Backend\n- Beta.\n"),
         ("empty bullet", "## Acceptance criteria\n- [ ] \n- Alpha.\n- Beta.\n"),
+        ("deeper heading in an excluded subsection",
+         "## Acceptance criteria\n- Alpha.\n### Post-deploy checks\n#### Staging\n- Not one.\n### Backend\n- Beta.\n"),
+        ("four-backtick fence",
+         "## Acceptance criteria\n- Alpha.\n````\n```\n- Not one.\n```\n````\n- Beta.\n"),
+        ("a fence is not closed by one with an info string",
+         "## Acceptance criteria\n- Alpha.\n```\n```yaml\n- Not one.\n```\n- Beta.\n"),
     ):
         go([task("t1", ["nothing matches this"])], body=body)
         ck(f"cov {name}: the two criteria", '["Alpha.","Beta."]', cov(".uncovered | tojson"))
+
+    # A line that only starts with inline code opens no fence.
+    go([task("t1", ["nothing matches this"])], body="## Acceptance criteria\n- Alpha.\n```x``` is the flag.\n- Beta.\n")
+    ck("cov inline code: both criteria", '["Alpha. ```x``` is the flag.","Beta."]', cov(".uncovered | tojson"))
+
+    # What Markdown keeps inside a list item stays in the criterion: sub-items after a blank
+    # line, text around an indented fence, and an unindented wrap.
+    for name, body, want in (
+        ("blank before sub-items", "## Acceptance criteria\n- Parent:\n\n  - child one\n\nProse after.\n", "Parent: - child one"),
+        ("indented fence", "## Acceptance criteria\n- Run this:\n  ```sh\n  - not text\n  ```\n  and it exits 0.\n", "Run this: and it exits 0."),
+        ("lazy wrap", "## Acceptance criteria\n- The command must\nreject empty input.\n", "The command must reject empty input."),
+    ):
+        go([task("t1", ["nothing matches this"])], body=body)
+        ck(f"cov {name}: one whole criterion", json.dumps([want], separators=(",", ":")), cov(".uncovered | tojson"))
+
+    # The scheduler's join repeats the gate's `norm` in Python; the two must agree.
+    sys.path.append(str(REPO_ROOT / "ops/scheduler/src"))
+    from fabro_scheduler.summary import _normal_criterion
+    script = extract(RAPH, "plan_gate")
+    norm = script[script.index("def unmark:"):script.index("def depth:")]
+    for text in ("- [ ] Alpha  is\tDONE.", "* [x] b", "12) c\nd ", "+ [X]", "[x](url) link", "  - - e", "[] f", "plain `Text`"):
+        ck(f"cov norm parity: {text!r}", json.loads(jq_n(norm + " $t | norm", "--arg", "t", text)), _normal_criterion(text))
 
     # A criterion the coverage pass cannot see is not full coverage: -1, with the reason.
     for name, body in (

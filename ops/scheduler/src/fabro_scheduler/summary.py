@@ -374,9 +374,8 @@ class RunSummary:
     # Task covers. None on a run with no ready plan (or from before the gate published it),
     # -1 when the criteria could not be measured. Routes nothing; a measurement only.
     plan_uncovered: int | None = None
-    # How many of those uncovered criteria any Refuter visit ruled `not_met`, matched by the
-    # gate's own containment, so a ruling the Refuter reworded is missed. None when
-    # `plan_uncovered` is None or -1.
+    # How many of those uncovered criteria any Refuter submit ruled `not_met`, matched by the
+    # gate's own containment: approximate both ways. None when `plan_uncovered` is None or -1.
     plan_uncovered_not_met: int | None = None
     # --- the ralph-v2 trial's measures (ralph-v2 11). ---------------------------
     # The first hosted round's submitted results (see `FirstRound`): None on a workflow
@@ -446,8 +445,7 @@ def summarize(
     pre_review_verdict: str | None = None
     plan_uncovered: int | None = None
     uncovered_criteria: list[str] = []  # that same visit's uncovered texts
-    refuter_args: Mapping[str, object] | None = None  # the current `refute` visit's last submit
-    refuter_not_met: list[str] = []  # criterion texts ruled `not_met`, over every visit
+    refuter_not_met: list[str] = []  # criterion texts ruled `not_met`, over every submit
     # The `ralph-v2` trial (ralph-v2 11): the first hosted round's five counts, the Task
     # review rounds, and the planner gate's accepted plans. Each is filled only for the
     # workflow that has the nodes, so a `backlog` run records none of them.
@@ -528,14 +526,10 @@ def summarize(
                 elif node == "spec":
                     first_spec = _count_where(args.get("findings"), "severity", "error")
 
-        # Every Refuter visit's `not_met` criteria, for the coverage join (issue #74).
+        # Every `not_met` the Refuter submitted, for the coverage join (issue #74). Not only a
+        # completed stage's: `refute_gate` also accepts a receipted verdict from a failed one.
         if node == REFUTE_NODE and name == "agent.tool.started":
-            args = _submit_arguments(props)
-            if args is not None:
-                refuter_args = args
-        elif node == REFUTE_NODE and name == "stage.completed" and refuter_args is not None:
-            refuter_not_met += _not_met_criteria(refuter_args)
-            refuter_args = None
+            refuter_not_met += _not_met_criteria(_submit_arguments(props))
 
         if name == "agent.route.failover" and is_v2 and node in TASK_REVIEW_STAGES:
             review_failover = True
@@ -869,9 +863,9 @@ def _submit_arguments(props: Mapping[str, object]) -> Mapping[str, object] | Non
     return args if isinstance(args, Mapping) else None
 
 
-def _not_met_criteria(args: Mapping[str, object]) -> list[str]:
-    """The criterion texts a Refuter submit ruled `not_met`."""
-    criteria = args.get("criteria")
+def _not_met_criteria(args: Mapping[str, object] | None) -> list[str]:
+    """The criterion texts a Refuter submit ruled `not_met`; none for any other call."""
+    criteria = args.get("criteria") if args is not None else None
     if not isinstance(criteria, Sequence) or isinstance(criteria, str):
         return []
     return [

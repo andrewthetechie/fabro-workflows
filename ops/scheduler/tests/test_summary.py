@@ -673,3 +673,11 @@ def test_the_join_reads_the_last_ready_plan():
         *_refuter(("Docs name the row.", "not_met")),
     ]
     assert summarize("R1", [], events, workflow="ralph").plan_uncovered_not_met == 0
+
+
+def test_a_ruling_submitted_by_a_visit_that_then_failed_still_counts():
+    """`refute_gate` accepts a receipted verdict from a stage that failed after submitting."""
+    events = [_gate(1, json.dumps(["Docs name the row."])),
+              _refuter(("Docs name the row.", "not_met"))[0],
+              {"event": "stage.failed", "node_id": "refute", "properties": {}}]
+    assert summarize("R1", [], events, workflow="ralph").plan_uncovered_not_met == 1

@@ -204,16 +204,18 @@ if [ \"$S\" = ready ] && [ -z \"$KEEP\" ]; then
   if ! jq --slurpfile tl $F 'def unmark: gsub(\"[[:space:]]+\"; \" \") | sub(\"^ \"; \"\") | sub(\"^([-*+]|[0-9]+[.)]) \"; \"\") | sub(\"^[[][ xX]?[]]( |$)\"; \"\") | sub(\"^ \"; \"\") | sub(\" $\"; \"\");
 def norm: unmark | ascii_downcase;
 def depth: if test(\"^#+[[:space:]]\") then (capture(\"^(?<h>#+)\").h | length) else 0 end;
-def bullets: reduce (split([10] | implode) | .[] | sub(\"[[:space:]]+$\"; \"\")) as $l ({fence: \"\", at: 0, skip: false, open: false, items: []};
-  if ($l | test(\"^[[:space:]]*(```|~~~)\")) then ($l | capture(\"(?<m>```|~~~)\").m) as $m | (if .fence == \"\" then .fence = $m elif .fence == $m then .fence = \"\" else . end) | .open = false
-  elif .fence != \"\" then .
-  elif ($l | depth) > 0 then ($l | depth) as $d | .open = false
-    | if ($l | test(\"^###?[[:space:]]+acceptance([[:space:]]+criteria)?[[:space:]]*(:|[(].*)?$\"; \"i\")) then .at = $d | .skip = false
-      elif .at > 0 and $d > .at then .skip = ($l | test(\"post-deploy|human action\"; \"i\"))
+def bullets: reduce (split([10] | implode) | .[] | sub(\"[[:space:]]+$\"; \"\")) as $l ({fence: \"\", at: 0, skip: 0, open: false, blank: false, items: []};
+  ([$l | capture(\"^[[:space:]]*(?<f>````*|~~~~*)(?<rest>.*)$\")] | .[0]) as $m | ($l | depth) as $d
+  | if .fence != \"\" then .fence as $o | if $m != null and $m.rest == \"\" and ($m.f | startswith($o)) then .fence = \"\" else . end
+  elif $m != null and (($m.f | startswith(\"`\")) and ($m.rest | contains(\"`\")) | not) then .fence = $m.f | if ($l | test(\"^[[:space:]]\")) then . else .open = false end
+  elif $d > 0 then .open = false
+    | if ($l | test(\"^###?[[:space:]]+acceptance([[:space:]]+criteria)?[[:space:]]*(:|[(].*)?$\"; \"i\")) then .at = $d | .skip = 0
+      elif .at > 0 and $d > .at then if .skip > 0 and $d > .skip then . else .skip = (if ($l | test(\"post-deploy|human action\"; \"i\")) then $d else 0 end) end
       else .at = 0 end
-  elif .at == 0 or .skip then .
-  elif ($l | test(\"^([-*+]|[0-9]+[.)])[[:space:]]\")) then .items += [$l] | .open = true
-  elif .open and ($l | test(\"^[[:space:]]+[^[:space:]]\")) then .items[-1] += \" \" + $l
+  elif .at == 0 or .skip > 0 then .
+  elif ($l | test(\"^([-*+]|[0-9]+[.)])[[:space:]]\")) then .items += [$l] | .open = true | .blank = false
+  elif .open and $l == \"\" then .blank = true
+  elif .open and ((.blank | not) or ($l | test(\"^[[:space:]]\"))) then .items[-1] += \" \" + $l | .blank = false
   else .open = false end) | .items;
 [(.body // \"\") | bullets[] | unmark | select(. != \"\")] as $crit
 | ([$tl[0].tasks[]? | (.covers // [])[]?] + [$tl[0].checks[]? | .criterion // \"\"] | map(tostring | norm | select(. != \"\"))) as $quotes
