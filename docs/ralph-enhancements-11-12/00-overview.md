@@ -55,7 +55,7 @@ starts.
 | 09c | Reviewer rule: a diff that changes a workflow file is blocking. Scoped-command rule in `plan.md.j2` and `iterate.md.j2` | #45 | `ralph` and `backlog` prompts, `_shared/review-merge` (R10) | workflow only | — | 09a | todo |
 | **Phase 4: resilience and measurement** | | | | | | | |
 | 10 | Andon cord, **layers 2 and 3 only**: pause a repository after 2 `base-broken` runs and file one "main is red" issue; a fleet-wide stop on repeated instant failures | #24 | `ops/scheduler/`, `ops/scheduler/tests/` | `make deploy-scheduler` | — | — | todo |
-| 11 | `plan_gate` criterion coverage, shadow only (`plan_uncovered`), **both arms** (scope comment 2026-11-29) | #74 | `ralph/workflow.fabro` + `ralph-v2/workflow.fabro` (`plan_gate`, byte-identical, R10), `ops/gate_tests/test_ralph.py`, `ops/scheduler/.../summary.py` `store.py` `scorecard.py` | workflow + `make deploy-scheduler` | host (baseline) | — | todo |
+| 11 | `plan_gate` criterion coverage, shadow only (`plan_uncovered`), **both arms** (scope comment 2026-11-29) | #74 | `ralph/workflow.fabro` + `ralph-v2/workflow.fabro` (`plan_gate`, byte-identical, R10), `ops/gate_tests/test_ralph.py`, `ops/scheduler/.../summary.py` `store.py` `scorecard.py` | workflow + `make deploy-scheduler` | host (baseline) | — | **shipped** 2026-11-30 00:08Z (PR #100, `3c62118`); read open, see #74 |
 | 12 | Compute #76's baseline. Build Phase 3a if at least 5% of Tasks reach rung 3; otherwise close #76 | #76 | `ops/iterate-attempts.py` over two weeks of events | — | host | — | todo |
 | 13 | Compute #77's baseline. Build shadow overlap logging if overlap repairs reach at least one a week; otherwise close #77 | #77 | scorecard collector; then `ops/scheduler/.../dispatch.py` | `make deploy-scheduler` if built | host | — | todo |
 
@@ -80,6 +80,7 @@ them up after task 11's numbers.
 | Now overdue | The 11-09 retro read: close `held:refuter`, `held:unfixed-findings` and `held:review-needs-human`, or name what is left | #62 |
 | ~2026-11-26 | `iterate_t1` on writers-app, from runs dispatched since 11-12, comparing durations (window restarted for the 120m timeout) | #63 |
 | ~2 weeks after 07's deploy | Merge rate of sharpened issues against 14% (`unverifiable`) and 41% (`ready`) | #68 |
+| ~2026-12-14 | `plan_uncovered` two-week read. Baseline: 0 of 19 `not_met` rulings were a true gap, and the string match left 722 of 970 criteria uncovered over 155 replayed plans | #74 |
 | ~2 weeks after 08b | Held PRs with mechanical reasons, resolved without the operator | #31 |
 
 ## Dispatching a task
