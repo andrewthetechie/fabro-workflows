@@ -16,9 +16,9 @@ graph = "workflow.fabro"
 #     to a box, and C11 in `fabro-monitor.sh` alerts on any failover at all (E17,
 #     ralph-v2 02). The first rung is flash's, the second is Kimi's.
 #
-#   "glm-5.3" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+#   "glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
 #     The two hosted reviewers (`.review-standards`, `.review-spec`) are its stages, in
-#     both arms (E14, E18), and so is any stage left on glm-5.3 by a fallback. The second
+#     both arms (E14, E18), and so is any stage left on glm-5.4 by a fallback. The second
 #     rung is gpt-6.1-terra, a model row in the settings overlay (the built-in catalog's
 #     gpt-5.6-terra is not available to this OpenAI project). That chain is a fallback and
 #     not a home: a visit on its second rung is billed by OpenAI.
@@ -41,12 +41,12 @@ graph = "workflow.fabro"
 # is neither OpenAI nor GLM, so an OpenAI outage still leaves an independent Refuter.
 "gpt-6-luna" = ["zai:glm-5.3-flash", "orfallback:qwen3.8-27b"]
 # The ladder's first hosted rung and the Task reviewers' fallback class. Flash falls to
-# kimi-for-coding, the ladder's next hosted rung (E16); that row goes to glm-5.3.
+# kimi-for-coding, the ladder's next hosted rung (E16); that row goes to glm-5.4.
 # Non-recursive, so this row never applies to a coder chain.
 "glm-5.3-flash" = ["kimi:kimi-for-coding"]
-kimi-for-coding = ["zai:glm-5.3"]
+kimi-for-coding = ["zai:glm-5.4"]
 # The two hosted reviewers, and any stage a fallback row left here. See the header.
-"glm-5.3" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+"glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
 
 # Checkpoints still COMMIT after every stage, but fabro no longer PUSHES them
 # (ADR 0011 D1). Every checkpoint is an allow-empty commit, and once the PR exists

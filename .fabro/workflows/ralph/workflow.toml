@@ -7,9 +7,9 @@ graph = "workflow.fabro"
 # to the next one. One row differs from backlog's on purpose, and the graph comment
 # above `model_stylesheet` carries the reasoning:
 #
-#   "glm-5.3" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+#   "glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
 #     The two pre-PR reviewers (`.review-standards`, `.review-spec`) and `.coder-t4` are
-#     the stages that request glm-5.3: both arms review on it (ADR 0034 D4), and it is
+#     the stages that request glm-5.4: both arms review on it (ADR 0034 D4), and it is
 #     the top rung of the Iteration ladder. backlog's row escalates it to Kimi first;
 #     ralph has no `kimi-k3` row at all since ralph-v2 04, so its chain is OpenRouter's
 #     hy4-preview and then OpenAI's gpt-6.1-terra (a model row in the settings overlay;
@@ -20,7 +20,7 @@ graph = "workflow.fabro"
 #
 # The rest are backlog's. Keys containing a dot MUST be quoted or the TOML parse fails
 # with a 422 at automation fire time. Fallbacks are non-recursive: one lookup from the
-# original request, so the `glm-5.3` row above is the whole chain for the two reviewers
+# original request, so the `glm-5.4` row above is the whole chain for the two reviewers
 # and `.coder-t4`.
 [run.model.fallbacks]
 # The scheduler pins a run to one coder **slot** by naming `coders-a` to `coders-d` in the
@@ -38,12 +38,12 @@ graph = "workflow.fabro"
 # OpenAI nor GLM as its fallback, so an OpenAI outage still leaves an independent Refuter.
 "gpt-6-luna" = ["orfallback:qwen3.8-27b"]
 # The mechanical-check tier and the first hosted rung of the Iteration ladder. Both
-# escalate UP to full glm-5.3 rather than sideways, so an outage degrades into a better
+# escalate UP to full glm-5.4 rather than sideways, so an outage degrades into a better
 # model and never a worse one. Non-recursive, so this row never applies to a coder chain.
-"glm-5.3-flash" = ["zai:glm-5.3"]
-kimi-for-coding = ["zai:glm-5.3"]
+"glm-5.3-flash" = ["zai:glm-5.4"]
+kimi-for-coding = ["zai:glm-5.4"]
 # The two pre-PR reviewers and the top Iteration rung. See the header: no Kimi rung.
-"glm-5.3" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+"glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
 
 # Checkpoints still COMMIT after every stage, but fabro no longer PUSHES them
 # (ADR 0011 D1). Every checkpoint is an allow-empty commit, and once the PR exists

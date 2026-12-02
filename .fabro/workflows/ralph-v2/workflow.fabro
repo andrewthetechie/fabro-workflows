@@ -27,8 +27,8 @@ digraph RalphV2 {
         //   .task-review      the run's leased box, medium: a Task's standards and spec review (E8)
         //   .review-fallback  glm-5.3-flash: a Task reviewer that left no valid result (E13)
         //   .review-local     the run's leased box, medium: the whole-branch local round (E20)
-        //   .review-standards glm-5.3: the hosted standards axis, in both arms (E14, E18)
-        //   .review-spec      glm-5.3: the hosted spec axis, in both arms (E14, E18)
+        //   .review-standards glm-5.4: the hosted standards axis, in both arms (E14, E18)
+        //   .review-spec      glm-5.4: the hosted spec axis, in both arms (E14, E18)
         //   .refute           gpt-6-luna, a family unlike the coder's and the reviewers' (E14, E15)
         //   .merge-resolve    the run's leased box, medium: a merge is an edit in the run's code
         //   .learn            the run's leased box, medium: it reads this run's own record
@@ -52,8 +52,8 @@ digraph RalphV2 {
             .task-review      { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
             .review-fallback  { model: glm-5.3-flash; }
             .review-local     { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
-            .review-standards { model: glm-5.3; }
-            .review-spec      { model: glm-5.3; }
+            .review-standards { model: glm-5.4; }
+            .review-spec      { model: glm-5.4; }
             .refute           { model: gpt-6-luna; }
             .merge-resolve    { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
             .learn            { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
@@ -1465,7 +1465,7 @@ echo 'task_review_gate: round '$N' of '${ID:-unknown}' is '$V' with '$ERR' error
 jq -nc --arg t \"$ID\" --arg s \"$SRC\" --argjson n \"$N\" --arg v \"$V\" --argjson e \"$ERR\" --argjson w \"$WRN\" --argjson d \"$DISP\" --argjson wd \"$WDRAWN\" --argjson dr \"$NDROPPED\" --arg rf \"$SF\" --arg rs \"$SS\" --argjson ec \"$EDGES\" --argjson cv \"$ECOV\" '{context_updates:{task_review_task:$t,task_review_source:$s,task_review_round:$n,task_review_verdict:$v,task_review_errors:$e,task_review_warnings:$w,task_review_disputed:$d,task_review_withdrawn:$wd,task_review_dropped:$dr,task_review_refute_served:$rf,task_review_review_served:$rs,task_review_edges:$ec,task_review_edges_covered:$cv}}'"]
 
     // copy: ralph.resolve_merge
-    // v1 runs it on glm-5.3 for 30m; that number is void on the box, and 60m is unmeasured.
+    // v1 runs it on glm-5.4 for 30m; that number is void on the box, and 60m is unmeasured.
     resolve_merge [label="Resolve the mainline merge", class="merge-resolve", timeout="60m", max_retries=1, prompt="@prompts/resolve_merge.md.j2"]
 
     // copy: ralph.resolve_merge_gate

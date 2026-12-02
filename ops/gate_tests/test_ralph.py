@@ -2427,17 +2427,17 @@ def stylesheet_models(graph):
 
 
 def test_ralph_hosted_reviews(ck):
-    """The two pre-PR reviewers run hosted on glm-5.3, the `glm-5.3` chain is hy4-preview then
+    """The two pre-PR reviewers run hosted on glm-5.4, the `glm-5.4` chain is hy4-preview then
     terra, and no `kimi-k3` row survives (ADR 0034; ralph-v2 04 puts both arms' reviewers on
-    glm-5.3 and E15 leaves no kimi-k3 anywhere). Read from what fabro reads: the graph's
+    glm-5.4 and E15 leaves no kimi-k3 anywhere). Read from what fabro reads: the graph's
     stylesheet and workflow.toml."""
     models = stylesheet_models(RAPH)
     for node, cls in (("standards", "review-standards"), ("spec", "review-spec")):
         ck(f"hosted: {node} is the .{cls} stage", "1", count(f'class="{cls}"', RAPH.read_text(), flags="F"))
-        ck(f"hosted: .{cls} resolves to glm-5.3", "glm-5.3", models.get(cls, ""))
+        ck(f"hosted: .{cls} resolves to glm-5.4", "glm-5.4", models.get(cls, ""))
     fallbacks = tomllib.loads(RALPH_TOML.read_text())["run"]["model"]["fallbacks"]
-    ck("hosted: the glm-5.3 chain is hy4-preview then terra",
-       "orfallback:hy4-preview|openai:gpt-6.1-terra", "|".join(fallbacks.get("glm-5.3", [])))
+    ck("hosted: the glm-5.4 chain is hy4-preview then terra",
+       "orfallback:hy4-preview|openai:gpt-6.1-terra", "|".join(fallbacks.get("glm-5.4", [])))
     ck("hosted: no kimi-k3 fallback row", "False", str("kimi-k3" in fallbacks))
 
 
