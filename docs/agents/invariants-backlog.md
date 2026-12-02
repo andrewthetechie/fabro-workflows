@@ -2,7 +2,7 @@
 
 Read before changing `backlog`'s issue selection, queue labels, Child issues (`_shared/triage/`'s `apply_split`), `open_pr`/`open_pr_prep`, or the rescue gate.
 
-Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could. Moved verbatim from `AGENTS.md` on 2026-10-09; the area files are siblings of this one.
+Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could.
 
 ## The fast lane (ADR 0023)
 

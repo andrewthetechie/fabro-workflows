@@ -2,7 +2,7 @@
 
 Read before changing any `.fabro` graph, prompt, hook, or `workflow.toml`, in any package or the `_shared/` phases.
 
-Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could. Moved verbatim from `AGENTS.md` on 2026-10-09; the area files are siblings of this one.
+Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could.
 
 ## Syntax and stylesheets
 
@@ -31,7 +31,7 @@ Every rule here passes `fabro validate` and fails at runtime, usually silently. 
 
 | Rule | What happens otherwise |
 |---|---|
-| Agents do not run `git` | Three deliberate exceptions: `pr-review`'s rebase agent, `backlog`'s `resolve_merge` agent and the merge phase's `resolve_base` agent (#37), which need `git add` and `--continue`. Enforced by the `git-guard` `pre_tool_use` hook (docs/coder-tweaks C2): read-only git (`status`, `diff`, `log`, ...) passes, everything else is blocked from `shell` with a reason naming `restore_file` or `baseline_check`. Exempt stages carry `"git": "write"` in `_io/manifest.json` (the generator copies it into each `workflow.toml`'s manifest). `sh -c` and `python` bypass it; it catches mistakes. |
+| Agents do not run `git` | The exceptions are the stages `_io/manifest.json` marks `"git": "write"` (the generator copies it into each `workflow.toml`'s manifest): the rebase and merge resolvers (`pr-review`'s rebase agents, `resolve_merge`, and `resolve_base` (#37) in the merge phase and its `ralph` copies), which need `git add` and `--continue`. Enforced by the `git-guard` `pre_tool_use` hook (docs/coder-tweaks C2): read-only git (`status`, `diff`, `log`, ...) passes, everything else is blocked from `shell` with a reason naming `restore_file` or `baseline_check`. `sh -c` and `python` bypass it; it catches mistakes. |
 | A blocking hook's script exits 0 when its own program is missing or crashes | fabro treats **any** hook exit but 0 as a block (`parse_decision`: 2 blocks, and every other code blocks too; an unrunnable sandbox hook reports -1). A guard whose binary is missing from an old image, or that panics, would fail every call it matches. `git-guard`'s script is `fabro-io git-guard; [ $? -eq 2 ] && exit 2; exit 0`, and the gate tests (`test_tools.py`) extract it from each `workflow.toml` and runs it with `fabro-io` absent. |
 | A blocking hook finishes inside its `timeout` by its own deadline | A blocking sandbox `stage_start` hook that outlives its `timeout` is killed and reports `-1`, and fabro fails the stage and the run (`workflow_error`): verified 2026-10-28 with a 20 s sleep under a 5 s timeout (more-local-inference task 12). A timeout is a block, never a pass. So `box-claim`'s own 45 s deadline (5 s per call) inside its 60 s `timeout` is load-bearing, and a blocking wait also counts toward `stall_timeout`. |
 | A sandbox hook prints nothing anyone can read unless it blocks | fabro 0.362 keeps neither stdout (a JSON `proceed` decision or plain text) nor stderr of a hook that does not block: they appear in no event, `fabro logs`, `fabro dump` or server log (verified 2026-10-28). A blocked hook shows only as `✗ Failed hook exited with code N`. `stage_start` hooks run between the `edge.selected` into a stage and its `stage.started`, so their time can be read from the events: `ops/fabro-box-claims.py` reads `box-claim`'s wait that way. |
@@ -94,16 +94,14 @@ read these values at run time, and the scheduler reads them to decide when a box
 
 A **background package** is a box-only package the scheduler may run in a coder loop's gap
 (more-local-inference, ADR 0031). Every agent stage of one runs on the run's coder box, at most
-one such run sits on a box at a time, and any of them may be cancelled at any moment. `box-noop`
-is the first; later tasks add `issue-precheck`, `context-pack` and `precheck-calibration`
-(task 06's `pr-doctor` was removed on 2026-10-31). The
-checker's `BACKGROUND_PACKAGES` list names them, and R16 holds every rule below.
+one such run sits on a box at a time, and any of them may be cancelled at any moment. The
+checker's `BACKGROUND_PACKAGES` list names them, and R16 holds every rule below. `issue-sharpen`
+is a leased box package instead, under R17 (`invariants-sharpen.md`).
 
 | Rule | What happens otherwise |
 |---|---|
 | No `[run.model.fallbacks]` key ends in `-bg`, and no `-bg` name appears as a fallback **target** (R14) | A `-bg` name is a box's own model row. A fallback on it, or to it, is the one thing that lets a background stage reach a hosted model and spend the credits the lane exists to save. It is silent: a fallback is not an error. |
 | Every model a background package names — the `*` rule, every class rule, and therefore every agent stage — is `{{ inputs.coder_pool \| default('coders-?-bg') }}` (R16) | The scheduler sets `coder_pool` to the `-bg` row of the box's first pool — `coders-a-bg` or `coders-c-bg` (two-slot boxes D3); a hosted name makes a "background" run spend z.ai credits, and a literal `coders-a` pins every run to box-a whatever the lease. |
-| Only the four coder loops (`backlog`, `ralph`, `ralph-v2`, `pr-review`) run `fabro-io box-claim`, and each runs it exactly as C4 gives it: `stage_start` on `^agent$`, blocking, sandboxed, 60 s, `fabro-io box-claim; exit 0` (R15) | A background run with the claim would cancel the background runs on its own box — its own run included — so the lane would cancel itself and never finish anything. |
 | Every background package runs `fabro-io box-guard` before each of its agent stages, as C10 gives it: `stage_start` on `^agent$`, blocking, sandboxed, 30 s, `fabro-io box-guard; [ $? -eq 2 ] && exit 2; exit 0` (R16) | The coder loop's claim runs once, at stage start, and cannot see a background run created after it. The guard is the third layer that closes that gap: without it a background stage and a coder stage can interleave requests on one box, which is the KV-cache thrash D1 exists to prevent. |
 | A background package's `[run.environment.env]` carries `FABRO_API_URL` and `FABRO_BOX_HEALTH`, and `FABRO_API_TOKEN` where it cancels itself (R16) | The hook is present and **inert** without them: `box-guard` cannot find the box's `/health` URL or the run API, so it logs one stderr line that fabro never records and lets the stage run. A missing *key* is the silent failure — an unset `{{ vars.X }}` would at least fail the RunIntent at compile time. `flaky-investigation` and `repo-orientation` shipped that way on 2026-10-31 and the checker passed them. |
 | A background package's `claim` node writes `/tmp/fabro/box` with the `-bg` suffix removed (R16) | `box-guard` reads that file to know which box it is on. Without it the guard logs and proceeds, so the run keeps the box a coder loop needs. |

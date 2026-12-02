@@ -12,7 +12,7 @@ First done 2026-11-29, commit `0d5f6a9` (read its diff as the worked example).
 |---|---|
 | `ops/profile-images/README.md` | The current image table (base, versions, database), the build script's offline gates, caches, PostgreSQL |
 | `docs/agents/invariants-host.md` § *Profile images* | Ordering rules between an image, a repository's `.fabro/` files and `fabro-io` |
-| `docs/agents/deploying.md` | The commands behind `make deploy-images` |
+| `docs/agents/deploying.md`, *Why each step is shaped*; `ops/deploy-host.sh` `step_images` | What `make deploy-images` syncs and builds, and the commands behind it |
 | `AGENTS.md` | Pushing to `main` deploys; commit directly to `main`; this repository is public |
 
 ## Rules for this job

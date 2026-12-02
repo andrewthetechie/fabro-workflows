@@ -18,7 +18,7 @@ CHECK_HOST := ./ops/check-host.sh
 help:
 	@echo "make check            offline gates that must pass before any push (gate tests, manifest, profiles, unittest, toml, payload, graph invariants, cargo, onboarding tool)"
 	@echo "make check-fast       make check without the gate tests, ops/test-gates.sh (~10s; what the pre-push hook runs)"
-	@echo "make check-host       host gates that need the LAN + container: routing schemas, fabro validate x4 vs baselines (opt-in)"
+	@echo "make check-host       host gates that need the LAN + container: routing schemas, fabro validate on every package vs the BASELINE table (opt-in)"
 	@echo "make hooks            install the pre-push hook (git config core.hooksPath ops/hooks)"
 	@echo "make deploy            every step below except compose-up, then verify-host"
 	@echo "make deploy-notify     discord-notify.sh into the fabro container"

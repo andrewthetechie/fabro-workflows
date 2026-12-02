@@ -2,7 +2,7 @@
 
 Read before changing a stylesheet model, `[run.model.fallbacks]`, the server settings overlay (`ops/settings.toml.example` and its live copy), provider keys, or a profile image.
 
-Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could. Moved verbatim from `AGENTS.md` on 2026-10-09; the area files are siblings of this one.
+Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could.
 
 ## The model catalog and providers
 

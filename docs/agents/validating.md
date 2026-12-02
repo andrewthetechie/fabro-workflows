@@ -1,24 +1,47 @@
 # Validating: why each gate exists
 
-The commands are in `AGENTS.md`, *Validating*. This is the reasoning behind them, moved verbatim on 2026-10-09.
+The commands are in `AGENTS.md`, *Validating*. This file is the reasoning behind them: what
+each gate covers, what it misses, and why the warnings are deliberate.
 
 There is no `fabro` binary on this Mac, and the host CLI resolves `@prompts`
 differently from the server, so graphs are validated in the container.
 
-The node and edge baselines are in `AGENTS.md`, *Validating* (the one place to update them). They date from 2026-10-02, against **fabro 0.362.0-nightly.0**. Since the previous count, ADR 0013 added four merge-phase nodes; ADR 0015 added `plan`, `plan_gate` and `apply_split`; the `rework_t1 -> rework_router` escalation edge added one backlog edge; `excerpts` added one backlog node and a net three edges; `drop_followup` added one backlog node and three edges, and `decompose_gate -> mark_stuck` one more; `rescue_brief` and `partial_remainder` added two backlog nodes and three edges; and ADR 0011 added `autofix` and `file_remainder`.
+## Baselines and the deliberate warnings
 
-`IssueTriage` and `ArchReview` both include the 13 nodes of `_shared/triage/`. Backlog and PrReview both include the ~25
-nodes of `_shared/review-merge/`, which `fabro validate` splices in; `fabro parse`
-shows the unexpanded placeholder instead, so node counts only match after validate.
+Each package's node and edge count is the `BASELINE` table in `ops/check-host.sh`, the one
+place it lives (fabro 0.362.0-nightly.0). A commit that adds or removes a node or an edge
+updates its row; `make check-host` fails until the count matches. `IssueTriage` and
+`ArchReview` both include the 13 nodes of `_shared/triage/`; `Backlog`, `PrReview` and
+`Dependabot` include the ~25 nodes of `_shared/review-merge/`, which `fabro validate` splices
+in. `fabro parse` shows the unexpanded placeholder instead, so node counts only match after
+validate.
 
-The warnings are deliberate. `issue_number` unbound in `claim` is draft 10's fail-closed input, the same shape as `pr_number`. `coder_pool` unbound in `claim` (`pr-review` and `box-noop`; in `backlog` and `ralph` it folds into the `issue_number` warning, same attribute; `ralph-v2`'s `claim` is `ralph`'s byte for byte, so it reads the same, unverified until `make check-host`) is the same again: every fire passes the box it holds, and the claim's box file must not default to one (more-local-inference C2, C4). Binding
-`[run.inputs] pr_number` would silence it and let a run fired with no input review PR
-#1 instead of failing at admission. (`auto_merge` is another unbound `{{ inputs.* }}` in the
-same node, and it is *not* silenced by being supplied at fire time — `pr_number` is
-supplied that way too and still warns. fabro emits one undefined-input diagnostic per
-node **attribute**, and both references live in `validate_input`'s `script`, so the
-second is folded into the first. Prove it exists by validating a scratch copy with
-`pr_number` literalised: it then warns about `auto_merge`.)
+`make check-host` checks the counts and `Validation: OK`, not the warnings. Every warning is an
+input left unbound in `[run.inputs]` on purpose:
+
+| Package | Expected warning | Folded into it |
+|---|---|---|
+| `backlog` | `issue_number` unbound in `claim` | `coder_pool` |
+| `ralph`, `ralph-v2` | `issue_number` unbound in `claim` | `coder_pool` |
+| `pr-review` | `pr_number` unbound in `validate_input`; `coder_pool` unbound in `claim` | `auto_merge` (in the first) |
+| `box-noop`, `repo-orientation` | `coder_pool` unbound in `claim` | |
+| `issue-precheck`, `context-pack`, `flaky-investigation` | `coder_pool` unbound in `claim` | `issue_number` |
+| `precheck-calibration` | `coder_pool` unbound in `claim` | `issue_number`, `at` |
+| `issue-sharpen` | `coder_pool` unbound in `claim` | `issue_number`, `model_pool` |
+| `issue-triage`, `arch-review`, `dependabot`, `merge-queue`, `scout` | none | |
+
+fabro emits one undefined-input diagnostic per node **attribute**, so a second unbound input in
+the same attribute is folded into the first. Supplying the input at fire time does not silence
+it: `pr_number` is supplied that way and still warns. To prove a folded input exists, validate
+a scratch copy with the first one literalised: it then warns about the second.
+
+**Never bind one of these inputs.** `issue_number` and `pr_number` are the fail-closed inputs of
+draft 10: binding `[run.inputs] pr_number` would silence the warning and let a run fired with no
+input review PR #1 instead of failing at admission. `coder_pool` and `model_pool` name the box
+the fire holds, and the claim's box file must not default to one (more-local-inference C2, C4):
+bound, they pin every hand-fired run to one slot and let a fire without one claim nothing.
+
+## What the offline gates cover
 
 `fabro validate` does NOT catch a routing-schema mismatch on a command node, in
 either direction, and both fail only at runtime. `ops/check-graph-invariants.py` (R8)
@@ -26,19 +49,12 @@ checks it offline, in `make check`: a node that declares `output_schema="routing
 prints no routing object fails deterministically with no retry, which cost run
 `01M2R057XAWN8ZG0A7ZV7YPJXK` at `pr_handoff` with the PR already open.
 
-`ops/check-graph-invariants.py` (ADR 0019) reads every package's graph and the two `_shared/` phases —
-eighteen `.fabro` files today — with its own stdlib reader, splices the imports and checks R1-R19: the
-breaker floor, the stall and timeout durations, the stylesheet classes, the hook matchers, the script and
-backslash rules, the report hooks (imported, or a graph's own copies), the routing schema, the needs-human
-reason sink, `ralph`'s copies (R10, which also holds
-`precheck-calibration` to `issue-precheck`'s nodes and prompt, and `ralph-v2`'s copies of `ralph`'s nodes
-and prompts to `ralph`'s; the `ralph`/`backlog` pre-review rows were emptied on 2026-11-12 when ralph's was
-replaced by the local review), the Stage I/O hooks (R11), an unconditional fallback edge out of every node
-that has edges (R12, which `fabro validate` also enforces), the background-lane rules R13-R17, the
-`stage-end` hooks (R18) and `ralph-v2`'s Task review loop (R19). It runs offline in `make check`.
-`make check-host` proves that its reader agrees with `fabro parse` on the eighteen files. It does not run a
-script, judge a prompt, or check the rows of the invariants files that carry no `Checked by` line; those
-still need a run or a review.
+`ops/check-graph-invariants.py` (ADR 0019) reads every package's graph and the two `_shared/`
+phases with its own stdlib reader, splices the imports and checks R1-R20 offline, in `make
+check`; its module docstring says what each rule holds, and each rule's docstring names its row
+in `docs/agents/invariants-*.md`. `make check-host` proves that its reader agrees with `fabro
+parse` on all eighteen files. It does not run a script, judge a prompt, or check the rows of the
+invariants files that carry no `Checked by` line; those still need a run or a review.
 
 `skills/setup-repo-for-factory/tests` runs in both `make check` and `make check-fast`. Its rule tests use a frozen fixture, so onboarding a repository cannot fail its own push; its edit tests apply every registration edit to copies of the real `ops/` files, and its catalog test reads the graphs and the scheduler. It fails when an edit's anchor has moved or a fixed label is missing from `data/labels.toml`. It runs no onboarding step against GitHub or the host.
 

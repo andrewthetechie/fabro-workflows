@@ -8,7 +8,7 @@
 #
 # It rsyncs `.fabro/` up, runs the routing-schema checker in the container, and
 # runs `fabro validate` on all sixteen packages, comparing each node/edge count to
-# the AGENTS.md *Validating* baselines (the one place to update them). It also
+# BASELINE below (the one place the counts live). It also
 # checks the live settings overlay for the openai Agent profile (ADR 0017), and
 # runs the factory-mcp smoke check (ops/factory-mcp/smoke.py, C12) against the
 # live server: /health, the 401 without a token, and the authenticated MCP
@@ -28,8 +28,10 @@ HOST=${HOST:-andrew@10.10.0.32}
 
 say() { builtin printf '\n== %s ==\n' "$*"; }
 
-# The AGENTS.md *Validating* node/edge baselines, keyed by package name. fabro
-# validate prints `Workflow: Backlog (72 nodes, 175 edges)`; match on the counts.
+# The node/edge baselines, keyed by package name: the one place they live. A commit that
+# adds or removes a node or an edge updates its row. fabro validate prints
+# `Workflow: Backlog (72 nodes, 175 edges)`; match on the counts. The deliberate warnings
+# each package prints are in docs/agents/validating.md.
 declare -A BASELINE=(
     [backlog]="84 nodes, 209 edges"
     [pr-review]="39 nodes, 87 edges"
@@ -38,8 +40,6 @@ declare -A BASELINE=(
     [dependabot]="51 nodes, 115 edges"
     [merge-queue]="8 nodes, 10 edges"
     [scout]="9 nodes, 11 edges"
-    # The offline parser's count (AGENTS.md *Validating*): unverified until the first run of
-    # this script, which is task 12 of docs/ralph.
     [ralph]="59 nodes, 155 edges"
     # `ralph-v2`, the trial's second arm (ADR 0034, docs/plans/ralph-v2/05): ralph minus the
     # fourth rung, plus the per-Task plan (task 07: task_plan and task_plan_gate), the per-Task
@@ -47,21 +47,20 @@ declare -A BASELINE=(
     # their two hosted fallbacks and task_review_gate) and the issue-level order (task 09: the
     # reviews first, the Refuter last, one combined fix), 68 nodes and 176 edges.
     [ralph-v2]="68 nodes, 176 edges"
-    # The background lane's box-only package (more-local-inference task 04). The offline
-    # parser's count: expected, unverified until task 12, Phase 1 runs this script.
+    # The background lane's box-only package (more-local-inference task 04).
     [box-noop]="4 nodes, 3 edges"
     # The issue precheck (more-local-inference task 07): start, exit, claim, stop, prep,
-    # check, gate, post. Confirmed by this script on 2026-10-30.
+    # check, gate, post.
     [issue-precheck]="8 nodes, 11 edges"
     # The context pack (more-local-inference task 08): start, exit, claim, stop, prep,
-    # gather, gate, post. The offline parser's count, until this script confirms it.
+    # gather, gate, post.
     [context-pack]="8 nodes, 11 edges"
     # The precheck calibration (pre-review-and-calibration): start, exit, claim, prep, check,
     # gate, record -- no stop and no post, because it re-checks an issue that already has a
-    # live marker and writes nothing. Verified by this script on 2026-10-31.
+    # live marker and writes nothing.
     [precheck-calibration]="7 nodes, 9 edges"
     # The flaky investigation (more-local-inference task 10): start, exit, claim, stop, prep,
-    # investigate, gate, post -- the precheck's shape. Verified by this script on 2026-10-31.
+    # investigate, gate, post -- the precheck's shape.
     [flaky-investigation]="8 nodes, 11 edges"
     # The repository orientation (task 10): the same shape -- claim, stop, prep, map, gate,
     # post -- with no issue number: the subject is the run's own repository.
@@ -109,7 +108,7 @@ if [ "$PARITY_BAD" -ne 0 ]; then
     exit 1
 fi
 
-say "fabro validate on all sixteen packages (node/edge vs AGENTS.md baselines)"
+say "fabro validate on all sixteen packages (node/edge vs BASELINE)"
 for w in backlog pr-review issue-triage arch-review dependabot merge-queue scout ralph ralph-v2 box-noop issue-precheck context-pack precheck-calibration flaky-investigation repo-orientation issue-sharpen; do
     OUT=$(ssh "$HOST" "cd ~/fabro && docker compose exec -T fabro fabro validate /tmp/check/workflows/$w/workflow.toml" 2>&1)
     LINE=$(printf '%s\n' "$OUT" | grep -E '^Workflow: ' | head -1)
@@ -117,7 +116,7 @@ for w in backlog pr-review issue-triage arch-review dependabot merge-queue scout
     case "$LINE" in
         *"${BASELINE[$w]}"*) : ;;
         *)
-            echo "  FAIL: $w baseline changed (expected '${BASELINE[$w]}'). Update AGENTS.md *Validating*."
+            echo "  FAIL: $w baseline changed (expected '${BASELINE[$w]}'). Update BASELINE in ops/check-host.sh."
             printf '%s\n' "$OUT" | grep -E '^(Workflow|warning|Validation|Error)' | sed 's/^/    /'
             exit 1
             ;;

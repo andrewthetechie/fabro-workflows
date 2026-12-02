@@ -1,8 +1,8 @@
 # Invariants: the review-and-merge phase
 
-Read before changing `_shared/review-merge/` (imported by `backlog` and `pr-review`), its report hooks, or the auto-merge switches.
+Read before changing `_shared/review-merge/` (imported by `backlog`, `pr-review` and `dependabot`, and copied by `ralph` and `ralph-v2`), its report hooks, or the auto-merge switches.
 
-Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could. Moved verbatim from `AGENTS.md` on 2026-10-09; the area files are siblings of this one.
+Every rule here passes `fabro validate` and fails at runtime, usually silently. Each one cost a live incident or was found before it could.
 
 ## Queue mode
 
