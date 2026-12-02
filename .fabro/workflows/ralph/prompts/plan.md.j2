@@ -125,8 +125,14 @@ the issue, and `context` can start without asking anything.
 ## Done when
 
 - <acceptance statement> — <how the coder observes it>
-- Final check: `./.fabro/ci.sh` (or the narrow command that covers this Task) exits 0
+- Final check: `task_check` passes, or it reports the full suite and the `run_tests` targets named in this Task pass
 ```
+
+Never write `.fabro/ci.sh`, `setup.sh` or "the full suite" into a Task's `context` or
+`acceptance`. The run's Final validation runs them after every Task, and a coder that holds
+them as a Task's check runs the whole gate inside its session. When an issue criterion names
+`ci.sh`, leave it out of the Tasks: the Final validation owns it. Give each Task the narrow
+check that covers its own code.
 
 Rules for `## Plan`:
 
