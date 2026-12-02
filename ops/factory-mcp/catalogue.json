@@ -576,6 +576,11 @@
    "text": "One fresh coder session in a `ralph` or `ralph-v2` run that takes the first unpassed **Task** from\nthe **Task list**, works it, and leaves what it learned for the next. It carries no\nconversation from the one before. One task may take several iterations.\n_Avoid_: loop (overloaded, see **Livelock**), turn (a turn is one model reply), pass"
   },
   {
+   "name": "Kept output",
+   "retired": false,
+   "text": "The refused output of a stage, held after a **Refused violation** so that the next call sends\nonly what changed.\n_Avoid_: draft (a **Draft turn** is an oversized reasoning turn), cache"
+  },
+  {
    "name": "Known flaky",
    "retired": false,
    "text": "Said of a red check whose every failing test FlakeRadar rates `flaky`, or `suspect` with a\nproven flake. A red PR that fails only on known flaky checks gets a second rerun, then a hold,\nnever `ci_fix` (ADR 0028 F8, F9).\n_Avoid_: flaky (alone, for a check FlakeRadar has not judged)"
@@ -584,6 +589,11 @@
    "name": "Learning",
    "retired": false,
    "text": "A rule a `ralph` or `ralph-v2` run proposes from its own **Iterations**, with the evidence that\nshowed it and where it would belong. It waits for a human to accept it, and the run never applies it.\nNot a **Failure class**, which the **Retro** derives across many runs from enumerable keys.\n_Avoid_: lesson, insight, memory"
+  },
+  {
+   "name": "Length bound",
+   "retired": false,
+   "text": "The largest number of characters that one text field of an output contract accepts. The\nfield's description names the reader whose budget it protects. Not the **Cap**, which is the\n**Scheduler**'s concurrency control.\n_Avoid_: cap, limit, maxLength (the schema keyword that writes it down)"
   },
   {
    "name": "Livelock",
@@ -651,6 +661,11 @@
    "text": "A lint rule that a target repository declares for the **Scout** because CI does not enforce it\nyet. Its findings are worked down until none are left, and then CI enforces it, so the rule\nonly ever tightens.\n_Avoid_: strict rule, extra lint, warning"
   },
   {
+   "name": "Refused violation",
+   "retired": false,
+   "text": "A violation of an output contract that needs content the model did not send, such as a missing\nfield, a wrong type or an uncited evidence field.\n_Avoid_: error, rejection"
+  },
+  {
    "name": "Refute round",
    "retired": false,
    "text": "One visit of the **Refuter** to a `ralph` or `ralph-v2` run whose every **Task** has passed. Each\nfinding it can prove becomes a new task and the iterations resume. A run has a fixed\nnumber of rounds; the last unproven findings are reported as **Unmet criteria**.\n_Avoid_: refute loop, re-review"
@@ -664,6 +679,11 @@
    "name": "Remainder issue",
    "retired": false,
    "text": "The issue a **Run** files for the tasks it did not start because its **Task budget** was\nspent. It continues the parent issue. It is a kind of **Held issue**: it becomes a **Queue item** only after the\nrun's PR merges.\n_Avoid_: follow-up issue, child issue (a **Child issue** is a different thing), overflow"
+  },
+  {
+   "name": "Repairable violation",
+   "retired": false,
+   "text": "A violation of an output contract that is valid to fix without new content from the model: a\ntext field past its **Length bound** that is marked for cutting.\n_Avoid_: warning, soft error"
   },
   {
    "name": "Repo map",
@@ -754,6 +774,11 @@
    "name": "Tamper counter",
    "retired": false,
    "text": "A count, made by code and not by a model, of a change in a PR's diff that makes the tests\ntest less: a deleted test file, an added skip, a removed assertion, an assertion that\ncannot fail. Any non-zero tamper counter stops the PR from being auto-merged (ADR 0013).\n_Avoid_: test smell, lint finding"
+  },
+  {
+   "name": "Target",
+   "retired": false,
+   "text": "The number that a prompt asks a model to stay under for one field. It is at most half that\nfield's **Length bound**.\n_Avoid_: limit, budget"
   },
   {
    "name": "Task",

@@ -15,7 +15,7 @@
     "summary": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 600,
+      "maxLength": 1200,
       "description": "One or two sentences: the verdict, and what was left unchecked."
     },
     "acceptance": {
@@ -43,7 +43,7 @@
           "evidence": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 600,
+            "maxLength": 1200,
             "description": "The path:N that implements or contradicts it, or a command in backticks."
           }
         }

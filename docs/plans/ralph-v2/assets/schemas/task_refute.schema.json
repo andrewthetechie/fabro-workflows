@@ -15,7 +15,7 @@
     "summary": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 600,
+      "maxLength": 1200,
       "description": "One or two sentences: the verdict, and what was left unchecked."
     },
     "edge_cases": {
@@ -43,7 +43,7 @@
           "evidence": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 300,
+            "maxLength": 600,
             "description": "The path:N of that test, or what you searched for and did not find."
           }
         }

@@ -502,6 +502,32 @@ The stamp on a stage's output that proves the stage received all of its inputs i
 current visit. A contract without a valid receipt is not accepted, whatever it says.
 _Avoid_: nonce, marker, proof of read
 
+**Length bound**:
+The largest number of characters that one text field of an output contract accepts. The
+field's description names the reader whose budget it protects. Not the **Cap**, which is the
+**Scheduler**'s concurrency control.
+_Avoid_: cap, limit, maxLength (the schema keyword that writes it down)
+
+**Target**:
+The number that a prompt asks a model to stay under for one field. It is at most half that
+field's **Length bound**.
+_Avoid_: limit, budget
+
+**Repairable violation**:
+A violation of an output contract that is valid to fix without new content from the model: a
+text field past its **Length bound** that is marked for cutting.
+_Avoid_: warning, soft error
+
+**Refused violation**:
+A violation of an output contract that needs content the model did not send, such as a missing
+field, a wrong type or an uncited evidence field.
+_Avoid_: error, rejection
+
+**Kept output**:
+The refused output of a stage, held after a **Refused violation** so that the next call sends
+only what changed.
+_Avoid_: draft (a **Draft turn** is an oversized reasoning turn), cache
+
 **Agent guide**:
 The tool-use guidance every agent **Session** receives in its system prompt: which tool
 answers which kind of question, and which git commands are allowed. There is one text for

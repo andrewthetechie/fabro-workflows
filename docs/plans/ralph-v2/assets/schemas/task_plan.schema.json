@@ -112,7 +112,7 @@
     },
     "bug_class": {
       "type": "string",
-      "maxLength": 600,
+      "maxLength": 1200,
       "description": "For a Task whose source is refute, review or local_review: the class of input or state the finding is one example of, and where else in this branch it applies. An empty string otherwise."
     },
     "risks": {
@@ -122,7 +122,7 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 300,
+        "maxLength": 600,
         "description": "One sentence for the reviewer, such as a caller outside the diff."
       }
     }

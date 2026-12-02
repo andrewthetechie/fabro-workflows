@@ -13,13 +13,13 @@
     },
     "summary": {
       "type": "string",
-      "maxLength": 600,
+      "maxLength": 1200,
       "description": "What changed and what is left. It goes into the progress log verbatim."
     },
     "learnings": {
       "type": "array",
       "maxItems": 3,
-      "items": { "type": "string", "maxLength": 300 },
+      "items": { "type": "string", "maxLength": 600 },
       "description": "Facts about the repository the next Iteration would want: a command, a trap, a convention. Never a summary of this Iteration's work."
     },
     "blocked": {

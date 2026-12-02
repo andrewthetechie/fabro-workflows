@@ -20,13 +20,13 @@
         "plan": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1500,
+          "maxLength": 3000,
           "description": "What the plan does, in your own words: the change, Task by Task, and how each Task hands off to the next."
         },
         "system": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1500,
+          "maxLength": 3000,
           "description": "How the current system works in the area the plan changes, as the issue and the code show it."
         }
       }
