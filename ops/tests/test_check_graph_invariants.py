@@ -19,6 +19,14 @@ SPEC.loader.exec_module(cgi)
 FIXTURES = HERE / "fixtures/graph-invariants"
 REAL = HERE.parent.parent
 
+# The no-human-question hook (#106) every fixture with an agent node carries: R21 requires
+# one, so a fixture without it would report R21 beside the rule it is testing.
+NO_HUMAN = {"id": "no-human-question", "event": "pre_tool_use",
+            "matcher": "^(request_user_input|AskUserQuestion)$", "blocking": True,
+            "sandbox": False, "timeout": "5s",
+            "script": "printf '%s' '{\"decision\":\"block\",\"reason\":\"No human answers.\"}'; exit 2"}
+
+
 def rules_of(root: Path) -> list[str]:
     return sorted(rule for _, rule, _, _ in cgi.run(root))
 
@@ -527,6 +535,7 @@ class LeasedBoxPackages(unittest.TestCase):
         if run_branch is not None:
             toml += f"[run.run_branch]\n{run_branch}\n"
         toml += self.CLAIM if hooks is None else hooks
+        toml += "\n[[run.hooks]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in NO_HUMAN.items())
         if fallbacks:
             toml += '[run.model.fallbacks]\n"glm-5.3" = ["glm-5.3-flash"]\n'
         (pkg / "workflow.toml").write_text(toml)
@@ -643,7 +652,7 @@ class SoftDeadline(unittest.TestCase):
             '  start -> review -> other -> hosted -> exit\n}\n')
         toml = '_version = 1\n[workflow]\ngraph = "workflow.fabro"\n' + "".join(
             "\n[[run.hooks]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in h.items())
-            for h in hooks or [])
+            for h in (hooks or []) + [NO_HUMAN])
         (pkg / "workflow.toml").write_text(toml)
         if with_manifest:
             io = root / ".fabro/workflows/_io"
@@ -726,6 +735,85 @@ class SoftDeadline(unittest.TestCase):
 
     def test_a_second_deadline_hook_is_reported(self):
         self.assertEqual(self.r20([self.HOOK, self.hook(id="again")]), [("R20", "again")])
+
+
+class NoHumanQuestion(unittest.TestCase):
+    """R21: fabro's model question tools are refused on every agent stage (#106).
+
+    fabro registers `request_user_input` (OpenAI profile) and `AskUserQuestion` (Anthropic) on
+    every root agent stage, and a run's `[run.execution] approval` is `prompt`, so a question
+    blocks on the web interviewer while fabro suspends the stage timeout. A hook that does not
+    block leaves the stage able to park on a person who is not there."""
+
+    GRAPH = ('digraph N {\n  graph [stall_timeout="30m", default_fidelity="truncate", '
+             'model_stylesheet="* { model: glm-5.3; }"]\n'
+             '  start [shape=Mdiamond]\n  exit [shape=Msquare]\n'
+             '  work [label="Work", prompt="Do it"]\n'
+             '  check [shape=parallelogram, timeout="5m", script="true"]\n'
+             '  start -> work -> check -> exit\n}\n')
+    COMMANDS = ('digraph C {\n  graph [stall_timeout="30m", model_stylesheet="* { model: glm-5.3; }"]\n'
+                '  start [shape=Mdiamond]\n  exit [shape=Msquare]\n'
+                '  check [shape=parallelogram, timeout="5m", script="true"]\n'
+                '  start -> check -> exit\n}\n')
+
+    def root(self, tmp: str, hooks: list[dict] | None, *, agent: bool = True) -> Path:
+        root = Path(tmp) / "r"
+        pkg = root / ".fabro/workflows/nq"
+        pkg.mkdir(parents=True)
+        (pkg / "workflow.fabro").write_text(self.GRAPH if agent else self.COMMANDS)
+        toml = '_version = 1\n[workflow]\ngraph = "workflow.fabro"\n' + "".join(
+            "\n[[run.hooks]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in h.items())
+            for h in hooks or [])
+        (pkg / "workflow.toml").write_text(toml)
+        return root
+
+    def found(self, hooks: list[dict] | None, **kw) -> list[tuple[str, str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            return [(rule, node) for _, rule, node, _ in cgi.run(self.root(tmp, hooks, **kw))]
+
+    def r21(self, hooks: list[dict] | None, **kw) -> list[tuple[str, str]]:
+        """Only R21's findings: R5 also reports a matcher that names no running node."""
+        return [(rule, node) for rule, node in self.found(hooks, **kw) if rule == "R21"]
+
+    def hook(self, **changes) -> dict:
+        return {**NO_HUMAN, **changes}
+
+    def test_the_exact_hook_passes_every_rule(self):
+        self.assertEqual(self.found([NO_HUMAN]), [])
+
+    def test_a_package_with_an_agent_stage_and_no_hook_is_reported(self):
+        self.assertEqual(self.r21(None), [("R21", "no-human-question")])
+
+    def test_a_package_with_no_agent_stage_passes_without_the_hook(self):
+        self.assertEqual(self.found(None, agent=False), [])
+
+    def test_a_package_with_no_agent_stage_and_the_hook_is_reported(self):
+        self.assertEqual(self.r21([NO_HUMAN], agent=False), [("R21", "no-human-question")])
+
+    def test_any_changed_field_is_reported(self):
+        for field, value in (("event", "stage_start"), ("blocking", False), ("sandbox", True),
+                             ("timeout", "30s")):
+            with self.subTest(field=field):
+                self.assertEqual(self.r21([self.hook(**{field: value})]), [("R21", "no-human-question")])
+
+    def test_a_matcher_that_misses_either_tool_name_is_reported(self):
+        for matcher in ("^(request_user_input)$", "^(AskUserQuestion)$", "^agent$", ""):
+            with self.subTest(matcher=matcher):
+                self.assertEqual(self.r21([self.hook(matcher=matcher)]), [("R21", "no-human-question")])
+
+    def test_a_matcher_that_also_names_a_node_is_reported(self):
+        self.assertEqual(self.r21([self.hook(matcher="^(request_user_input|AskUserQuestion|work)$")]),
+                         [("R21", "no-human-question")])
+
+    def test_a_script_that_proceeds_or_prints_no_decision_is_reported(self):
+        for script in ("printf '%s' '{\"decision\":\"block\"}'; exit 0",
+                       "printf '%s' '{\"decision\":\"skip\"}'; exit 2",
+                       "exit 2"):
+            with self.subTest(script=script):
+                self.assertEqual(self.r21([self.hook(script=script)]), [("R21", "no-human-question")])
+
+    def test_a_second_hook_is_reported(self):
+        self.assertEqual(self.r21([NO_HUMAN, self.hook(id="again")]), [("R21", "again")])
 
 
 class Counts(unittest.TestCase):
@@ -1111,6 +1199,7 @@ class BackgroundPackageEnv(unittest.TestCase):
         (pkg / "workflow.toml").write_text(
             '[workflow]\ngraph = "workflow.fabro"\n\n[run.run_branch]\nenabled = false\n'
             "\n[run.environment.env]\n" + env
+            + "\n[[run.hooks]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in NO_HUMAN.items())
         )
         saved = cgi.BACKGROUND_PACKAGES
         try:

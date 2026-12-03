@@ -6,7 +6,7 @@ Usage:
   check-graph-invariants.py --dump FILE.fabro   print the reader's statements in fabro parse's shape
   check-graph-invariants.py --normalize         normalize a `fabro parse` JSON read from stdin
 
-A package is a directory with a workflow.toml. Every package's root graph gets R1-R9 and R11-R20;
+A package is a directory with a workflow.toml. Every package's root graph gets R1-R9 and R11-R21;
 every `_shared/*/*.fabro` phase gets the file rules (the reader, R6, R8, R9 and R12). Each violation prints as
 `<package> <rule> <node or hook> <why>`, then `VIOLATIONS: N`. Exit status is min(N, 125).
 
@@ -15,8 +15,9 @@ stage's `box` value in the Stage manifest agrees with the stylesheet that decide
 no `-bg` model is a fallback key or target, the four coder loops carry the `box-claim` hook and
 write the run's box file while no other package does, and a box-only package names no model but
 the run's `-bg` pool, guards itself with `box-guard`, and has no run branch. R17 is the leased box
-run, R18 the `stage-end` hooks, R19 `ralph-v2`'s per-Task review loop (ADR 0034), and R20 the
-soft deadline's `fabro-io deadline` hook (#97).
+run, R18 the `stage-end` hooks, R19 `ralph-v2`'s per-Task review loop (ADR 0034), R20 the
+soft deadline's `fabro-io deadline` hook (#97), and R21 the refusal of fabro's model question
+tools on every agent stage (#106).
 
 Standard library only (Python 3.11+, tomllib). It reads the graphs itself, so it runs offline
 in `make check`. `make check-host` proves the reader agrees with `fabro parse` on the eighteen
@@ -52,6 +53,19 @@ REPORT_NODES = ("report_merged", "report_blocked", "mark_needs_human", "report_q
 # R2 exemptions: an agent emits an event per stream delta, and the watchdog parks during a
 # human wait. Only command nodes are compared against stall_timeout.
 STALL_EXEMPT = "agent and human nodes"
+
+# R21: fabro's model question tools are refused on every agent stage (#106). fabro registers
+# `request_user_input` on the OpenAI profile and `AskUserQuestion` on the Anthropic one on
+# every root agent session it gives a HumanInputProvider, which is every workflow agent
+# stage. A run's `[run.execution] approval` is `prompt` and no package overrides it, so a
+# question the model asks blocks the stage on the web interviewer; fabro suspends the stage
+# timeout while an interview is open, and the stall watchdog parks on a human wait, so
+# nothing bounds the wait. Three runs waited 32-41 h, outlived the sandbox sweep's
+# stale-running limit, lost their container and failed. `approval = "auto"` would answer the
+# question, but it also answers the deliberate `human_rescue` gate, so the tool is refused.
+NO_HUMAN_HOOK = "no-human-question"
+# The names pebble's `make_question_tool` gives the tool for the two profiles.
+NO_HUMAN_TOOLS = ("request_user_input", "AskUserQuestion")
 
 IDENT = re.compile(r"[A-Za-z0-9_.\-]+")
 PUNCT = "{}[]=;,"
@@ -455,11 +469,12 @@ def r4_stylesheet_and_inputs(root: Graph, run_inputs: set[str], phases: list[Gra
 
 def r5_hooks(hooks: list[dict], running: set[str]) -> list[tuple]:
     """R5: every hook matcher starts with ^ or (^|[.]) and ends with $, compiles, and matches a
-    running node id, or is ^agent$ or ^shell$ (a handler type and a tool name) (invariants-
-    graph.md, the hooks rows; invariants-merge.md, Reporting).
+    running node id, a handler type (`^agent$`), or a tool name: `^shell$`, or one of the two
+    model question tools R21 refuses (invariants-graph.md, the hooks rows; invariants-merge.md,
+    Reporting).
     """
     out = []
-    names = running | {"agent", "shell"}
+    names = running | {"agent", "shell", *NO_HUMAN_TOOLS}
     for hook in hooks:
         matcher = hook.get("matcher")
         if matcher is None:
@@ -972,6 +987,78 @@ def r20_soft_deadline(package: str, hooks: list[dict], root: Graph, manifest: di
                                      f"timeout {attrs['timeout']}"))
     return out
 
+
+def is_agent_node(attrs: dict[str, str]) -> bool:
+    """Whether fabro runs this node as an agent, and so gives it the tool list the question
+    tools live in: a manifest agent stage (the same test `is_agent_stage` gives, which R13,
+    R16, R17 and R20 use), an explicit `box`, or a node with no shape and no `script` (fabro's
+    inference). An import node is not a node of this graph."""
+    if "import" in attrs:
+        return False
+    return (is_agent_stage(attrs) or attrs.get("shape") == "box"
+            or (attrs.get("shape") in (None, "") and "script" not in attrs))
+
+
+def is_question_matcher(matcher: str) -> bool:
+    """Whether a matcher names both of fabro's model question tools."""
+    try:
+        rx = re.compile(matcher)
+    except re.error:
+        return False
+    return all(rx.fullmatch(tool) for tool in NO_HUMAN_TOOLS)
+
+
+def r21_no_human_question(nodes: dict[str, dict[str, str]], hooks: list[dict]) -> list[tuple]:
+    """R21: a package with an agent node carries one `no-human-question` hook that blocks
+    fabro's model question tools, and a package with no agent node carries none
+    (invariants-graph.md, the no-human-question row).
+
+    A hook that is missing, non-blocking, out of the sandbox, or whose matcher misses one of
+    the two tool names leaves a stage able to park on a person who is not there; a matcher
+    that also names a node blocks every tool call in that node. The script must exit 2 and
+    print `{"decision":"block",...}` on stdout, which is the only way the reason reaches the
+    model (any other non-zero exit also blocks, but as `hook exited with code N`). A hook with
+    another id but the right matcher is treated as this hook: reported as misplaced when it is
+    the only one, and as a second hook when the right id is also present.
+    """
+    agents = sorted(nid for nid, attrs in nodes.items() if is_agent_node(attrs))
+    have = [h for h in hooks if h.get("id") == NO_HUMAN_HOOK]
+    strays = [h for h in hooks if h not in have and is_question_matcher(h.get("matcher") or "")]
+    if not agents:
+        return [("R21", h.get("id") or "hook", "a package with no agent node carries the hook")
+                for h in have + strays]
+    if not have:
+        if strays:
+            return [("R21", h.get("id") or "hook",
+                     f"is the question hook under another id; R21 wants `{NO_HUMAN_HOOK}`")
+                    for h in strays]
+        return [("R21", NO_HUMAN_HOOK,
+                 f"missing; {len(agents)} agent node(s) can ask a human who is not there")]
+    out: list[tuple] = []
+    for extra in have[1:] + strays:
+        out.append(("R21", extra.get("id") or "hook", "is a second `no-human-question` hook; a package has one"))
+    hook = have[0]
+    for key, want in (("event", "pre_tool_use"), ("blocking", True), ("sandbox", False), ("timeout", "5s")):
+        if hook.get(key) != want:
+            out.append(("R21", NO_HUMAN_HOOK, f"has {key}={hook.get(key)!r}, not {want!r}"))
+    matcher = hook.get("matcher") or ""
+    try:
+        rx = re.compile(matcher)
+    except re.error as e:
+        out.append(("R21", NO_HUMAN_HOOK, f"matcher is not a regex: {e}"))
+        return out
+    missing = [tool for tool in NO_HUMAN_TOOLS if rx.fullmatch(tool) is None]
+    if missing:
+        out.append(("R21", NO_HUMAN_HOOK, f"matcher does not match the tool(s) {', '.join(missing)}"))
+    for nid in nodes:
+        if rx.fullmatch(nid):
+            out.append(("R21", NO_HUMAN_HOOK, f"matcher also matches the node {nid}, so every tool call there is blocked"))
+    script = hook.get("script") or ""
+    if "exit 2" not in script:
+        out.append(("R21", NO_HUMAN_HOOK, "script does not exit 2, so the call proceeds"))
+    if '"decision":"block"' not in script.replace(" ", ""):
+        out.append(("R21", NO_HUMAN_HOOK, 'script does not print {"decision":"block",...} on stdout'))
+    return out
 
 # The coder loops: the packages whose box stages a `box-claim` hook must precede
 # (more-local-inference D1, C4). `ralph-v2` is the trial's second arm (ADR 0034, E2): it is
@@ -1816,6 +1903,7 @@ def package_violations(pkg_dir: Path, workflows: Path) -> tuple[list[tuple], int
     out += [(package, *v) for v in r17_leased_box_packages(package, root, nodes, hooks, t, manifest)]
     out += [(package, *v) for v in r18_stage_end_hooks(package, hooks, import_ids, manifest)]
     out += [(package, *v) for v in r20_soft_deadline(package, hooks, root, manifest, import_ids)]
+    out += [(package, *v) for v in r21_no_human_question(nodes, hooks)]
     out += [(package, *v) for v in r8_routing(root.nodes)]
     out += [(package, *v) for v in r9_needs_human_reason(root)]
     out += [(package, *v) for v in r12_fallback_edge(root)]

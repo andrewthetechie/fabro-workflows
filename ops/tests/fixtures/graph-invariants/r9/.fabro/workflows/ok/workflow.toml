@@ -10,3 +10,12 @@ matcher = "(^|[.])(report_merged|mark_needs_human)$"
 [[run.hooks]]
 event = "stage_start"
 matcher = "^agent$"
+
+[[run.hooks]]
+id = "no-human-question"
+event = "pre_tool_use"
+matcher = "^(request_user_input|AskUserQuestion)$"
+blocking = true
+sandbox = false
+timeout = "5s"
+script = "printf '%s' '{\"decision\":\"block\",\"reason\":\"No human answers a factory run. Decide from the evidence you have, take the reading your prompt implies, write the result, and name any choice you made in your summary.\"}'; exit 2"

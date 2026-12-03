@@ -130,6 +130,18 @@ sandbox = true
 timeout = "5s"
 script = "fabro-io git-guard; [ $? -eq 2 ] && exit 2; exit 0"
 
+# no-human-question (#106): refuse fabro's model question tools on every agent stage.
+# ralph-v2's workflow.toml carries the reasoning; R21 holds this hook in every package with
+# an agent stage.
+[[run.hooks]]
+id = "no-human-question"
+event = "pre_tool_use"
+matcher = "^(request_user_input|AskUserQuestion)$"
+blocking = true
+sandbox = false
+timeout = "5s"
+script = "printf '%s' '{\"decision\":\"block\",\"reason\":\"No human answers a factory run. Decide from the evidence you have, take the reading your prompt implies, write the result, and name any choice you made in your summary.\"}'; exit 2"
+
 # io-guard (ADR 0016): blocks the Refuter from reading Sealed paths (the other reviewers' outputs) via a
 # pre_tool_use hook, so it never sees them through read_file. The matcher is anchored to
 # the imported node ids. blocking = true, sandbox = true, as in backlog.

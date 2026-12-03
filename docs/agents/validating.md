@@ -50,7 +50,7 @@ prints no routing object fails deterministically with no retry, which cost run
 `01M2R057XAWN8ZG0A7ZV7YPJXK` at `pr_handoff` with the PR already open.
 
 `ops/check-graph-invariants.py` (ADR 0019) reads every package's graph and the two `_shared/`
-phases with its own stdlib reader, splices the imports and checks R1-R20 offline, in `make
+phases with its own stdlib reader, splices the imports and checks R1-R21 offline, in `make
 check`; its module docstring says what each rule holds, and each rule's docstring names its row
 in `docs/agents/invariants-*.md`. `make check-host` proves that its reader agrees with `fabro
 parse` on all eighteen files. It does not run a script, judge a prompt, or check the rows of the

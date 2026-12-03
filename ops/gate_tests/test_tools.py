@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import (ORIG_PATH, REPO_ROOT, WF, count, git, nlines, run, sh_c, stub, write)
+from harness import (ORIG_PATH, REPO_ROOT, WF, count, git, jq, nlines, run, sh_c, stub, write)
 
 
 def git_guard_hook(toml: Path) -> str:
@@ -79,6 +79,46 @@ def test_box_claim_hook_wrapper(ck, tmp_path, w):
         ck(f"{w}: box-claim exit {code} starts the stage", "0", sh_c(hook, path=path).rc)
     (T / "bin/fabro-io").unlink()
     ck(f"{w}: no fabro-io on PATH starts the stage", "0", sh_c(hook, path=path).rc)
+
+
+# ---------------------------------------------------------------------------
+# no-human-question (#106): fabro's model question tools are refused on every agent stage.
+# fabro registers `request_user_input` (OpenAI profile) and `AskUserQuestion` (Anthropic) on
+# every root agent stage, and a run's `[run.execution] approval` is `prompt`, so a question
+# blocks on the web interviewer while fabro suspends the stage timeout. Three runs waited
+# 32-41 h, outlived the sandbox sweep's stale-running limit, lost their container and failed.
+# The hook must block, or the stage waits again. R21 holds its fields; this runs its script.
+# ---------------------------------------------------------------------------
+NO_HUMAN_PACKAGES = [
+    "arch-review", "backlog", "box-noop", "context-pack", "dependabot",
+    "flaky-investigation", "issue-precheck", "issue-sharpen", "issue-triage",
+    "pr-review", "precheck-calibration", "ralph", "ralph-v2", "repo-orientation",
+]
+
+
+def no_human_hook(toml: Path) -> dict:
+    """The no-human-question hook, as tomllib reads it; {} if it is missing or unparsable."""
+    try:
+        d = tomllib.loads(toml.read_text())
+        return next((h for h in d["run"]["hooks"] if h["id"] == "no-human-question"), {})
+    except Exception:
+        return {}
+
+
+@pytest.mark.parametrize("w", NO_HUMAN_PACKAGES)
+def test_no_human_question_hook(ck, w):
+    toml = WF / w / "workflow.toml"
+    ck(f"{w}: no-human-question hook found", "1", count('^id = "no-human-question"$', toml.read_text()))
+    r = sh_c(no_human_hook(toml).get("script", ""))
+    ck(f"{w}: no-human-question exit 2 blocks", "2", r.rc)
+    ck(f"{w}: block decision parses", "block", jq(".decision", r.out))
+    ck(f"{w}: a reason reaches the model", "True", str(bool(jq(".reason", r.out))))
+
+
+@pytest.mark.parametrize("w", ["merge-queue", "scout"])
+def test_no_human_question_hook_absent_without_agent_stages(ck, w):
+    ck(f"{w}: no no-human-question hook (no agent stage)", "0",
+       count('^id = "no-human-question"$', (WF / w / "workflow.toml").read_text()))
 
 
 # ---------------------------------------------------------------------------
