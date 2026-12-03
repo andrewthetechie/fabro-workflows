@@ -165,6 +165,18 @@ sandbox = true
 timeout = "5s"
 script = "fabro-io git-guard; [ $? -eq 2 ] && exit 2; exit 0"
 
+# no-human-question (#106): refuse fabro's model question tools on every agent stage.
+# ralph-v2's workflow.toml carries the reasoning; R21 holds this hook in every package with
+# an agent stage.
+[[run.hooks]]
+id = "no-human-question"
+event = "pre_tool_use"
+matcher = "^(request_user_input|AskUserQuestion)$"
+blocking = true
+sandbox = false
+timeout = "5s"
+script = "printf '%s' '{\"decision\":\"block\",\"reason\":\"No human answers a factory run. Decide from the evidence you have, take the reading your prompt implies, write the result, and name any choice you made in your summary.\"}'; exit 2"
+
 # box-guard (more-local-inference C10, D17 layer 3): before each agent stage, look at the
 # box's coder loop. If it is in a box stage, or strix-infer is busy, cancel this run's own
 # run and let the stage die with it. The job is queued again and starts later: a cancel before

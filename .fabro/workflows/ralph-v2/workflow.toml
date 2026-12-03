@@ -234,6 +234,28 @@ sandbox = true
 timeout = "5s"
 script = "fabro-io git-guard; [ $? -eq 2 ] && exit 2; exit 0"
 
+# no-human-question (#106): a factory run has nobody to ask, so fabro's model question
+# tools are refused on every agent stage. fabro registers `request_user_input` on the OpenAI
+# profile and `AskUserQuestion` on the Anthropic one whenever it gives a stage a
+# HumanInputProvider, which every agent stage gets. The run's `[run.execution] approval` is
+# `prompt`, so the question blocks on the web interviewer, and fabro suspends the stage
+# timeout while an interview is open (`RunInterviewBlocker`); the stall watchdog parks on a
+# human wait too. Three runs waited 32-41 h that way, outlived `fabro-sandbox-sweep.sh`'s
+# stale-running limit, lost their sandbox and failed; `task_review@4` of
+# `01M8QN9QN6G5AE0SX1XVE1VRWF` is the one this comment is written for. `approval = "auto"`
+# would answer the question, but it would also answer `human_rescue`, a deliberate 2 h gate,
+# so the tool is refused instead. A block returns this reason to the model as a failed tool
+# call and the stage continues; the matcher names both tool names and no node id, so it
+# cannot fire on anything else. R21 holds this hook in every package with an agent stage.
+[[run.hooks]]
+id = "no-human-question"
+event = "pre_tool_use"
+matcher = "^(request_user_input|AskUserQuestion)$"
+blocking = true
+sandbox = false
+timeout = "5s"
+script = "printf '%s' '{\"decision\":\"block\",\"reason\":\"No human answers a factory run. Decide from the evidence you have, take the reading your prompt implies, write the result, and name any choice you made in your summary.\"}'; exit 2"
+
 # io-guard (C10): the Refuter, both reviewers, the plan reviewer, the per-Task planner, both
 # local reviewers and the two per-Task reviewers may not read the Iteration's own record
 # (progress.md, tasks.json, ...) or each other's output; the manifest lists each stage's Sealed
