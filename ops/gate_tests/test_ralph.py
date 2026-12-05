@@ -9,7 +9,7 @@ import sys
 import time
 import tomllib
 
-from harness import (ORIG_PATH, RAPH, REPO_ROOT, SHARED, WF, cat, count, edges, extract, git,
+from harness import (ORIG_PATH, RAPH, RAPH2, REPO_ROOT, SHARED, WF, cat, count, edges, extract, git,
                      grep, head1, jq, jq_n, lastjson, mkreadok, present, rebase, rm,
                      routing_check, run, run_files, sh, rm_glob, stage, stub, syntax_ok, which,
                      write)
@@ -2427,7 +2427,7 @@ def stylesheet_models(graph):
 
 
 def test_ralph_hosted_reviews(ck):
-    """The two pre-PR reviewers run hosted on glm-5.4, the `glm-5.4` chain is hy4-preview then
+    """The two pre-PR reviewers run hosted on glm-5.4, the `glm-5.4` chain is qwen3.8-27b then
     terra, and no `kimi-k3` row survives (ADR 0034; ralph-v2 04 puts both arms' reviewers on
     glm-5.4 and E15 leaves no kimi-k3 anywhere). Read from what fabro reads: the graph's
     stylesheet and workflow.toml."""
@@ -2436,9 +2436,56 @@ def test_ralph_hosted_reviews(ck):
         ck(f"hosted: {node} is the .{cls} stage", "1", count(f'class="{cls}"', RAPH.read_text(), flags="F"))
         ck(f"hosted: .{cls} resolves to glm-5.4", "glm-5.4", models.get(cls, ""))
     fallbacks = tomllib.loads(RALPH_TOML.read_text())["run"]["model"]["fallbacks"]
-    ck("hosted: the glm-5.4 chain is hy4-preview then terra",
-       "orfallback:hy4-preview|openai:gpt-6.1-terra", "|".join(fallbacks.get("glm-5.4", [])))
+    ck("hosted: the glm-5.4 chain is qwen3.8-27b then terra",
+       "orfallback:qwen3.8-27b|openai:gpt-6.1-terra", "|".join(fallbacks.get("glm-5.4", [])))
     ck("hosted: no kimi-k3 fallback row", "False", str("kimi-k3" in fallbacks))
+    ck("hosted: no chain reaches hy4-preview", "",
+       " ".join(f"{k}->{'|'.join(v)}" for k, v in fallbacks.items()
+                if any("hy4" in t for t in v)))
+
+
+SETTINGS_EXAMPLE = REPO_ROOT / "ops" / "settings.toml.example"
+
+
+def overlay_model_ids():
+    """Every model id `ops/settings.toml.example` carries: each
+    `[llm.providers.<p>.models."<id>"]` table, and each id in a row's `aliases` list. Read as
+    text, not through TOML: the example is a comment-heavy document and this must not depend on
+    it staying parseable."""
+    text = SETTINGS_EXAMPLE.read_text()
+    ids = set(re.findall(r'^\[llm\.providers\.[a-z0-9-]+\.models\."([^"]+)"\]$', text, re.M))
+    for body in re.findall(r"^aliases = \[(.*?)\]$", text, re.M):
+        ids.update(re.findall(r'"([^"]+)"', body))
+    return ids
+
+
+def test_ralph_model_ids_exist_in_the_overlay(ck):
+    """Every model id either ralph arm asks for -- a stylesheet class's model, a fallback key,
+    or a fallback target -- is a row in `ops/settings.toml.example`.
+
+    2026-12-01..05 (commit 72be5a7): both arms' reviewers moved to `glm-5.4` with no overlay
+    row. fabro resolved the unknown id against the default provider, `openai` answered "model
+    does not exist", and `[run.model.fallbacks]` handed every hosted review to its first rung
+    for four days, with the z.ai coding plan idle and nothing on the run page to show it. The
+    graph and the TOML both validate, `preflight` passes, and the stage reports succeeded, so
+    this is the only offline check that sees it (invariants-host, *the id the catalog lacks*).
+    """
+    known = overlay_model_ids()
+    asked = set()
+    for toml in (RALPH_TOML, WF / "ralph-v2" / "workflow.toml"):
+        fallbacks = tomllib.loads(toml.read_text())["run"]["model"]["fallbacks"]
+        asked |= set(fallbacks)
+        asked |= {t.split(":", 1)[1] for targets in fallbacks.values() for t in targets}
+    for graph in (RAPH, RAPH2):
+        for model in stylesheet_models(graph).values():
+            if re.fullmatch(r"[A-Za-z0-9._-]+", model):
+                asked.add(model)
+            else:
+                # A templated box class, e.g. {{ inputs.coder_pool | default('coders-a') }}:
+                # the id fabro resolves is the default, which must be an overlay row too.
+                asked |= set(re.findall(r"default\('([^']+)'\)", model))
+    ck("overlay: every model id the ralph arms name is an ops/settings.toml.example row",
+       "", " ".join(sorted(asked - known)))
 
 
 def test_ralph_local_review_edges(ck):

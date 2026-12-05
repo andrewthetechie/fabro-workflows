@@ -60,7 +60,7 @@ A hand-fired run goes through `~/bin/fabro-fire-ralph.sh <owner/repo> <issue>`.
 | **Task** | One unit of work: `id`, `title`, `acceptance` list, `files` hint, `context` (an edit plan), `status`, `misses`. Stored in `/tmp/fabro/tasks.json`. |
 | **Task list** | The array of Tasks the planner wrote. Only command nodes write it. |
 | **Iteration** | One fresh coder session that takes the first `open` Task and tries to pass Task validation. `iterate_t1`–`iterate_t4` are the same prompt on four model rungs. |
-| **Rung** | The model tier an Iteration runs on, derived from the Task's `misses`: 0–1 → rung 1 (box), 2–3 → rung 2 (`glm-5.3-flash`), 4–5 → rung 3 (`kimi-for-coding`), 6–7 → rung 4 (`glm-5.3`). At 8 misses the Task is marked `blocked` and the loop moves on. |
+| **Rung** | The model tier an Iteration runs on, derived from the Task's `misses`: 0–1 → rung 1 (box), 2–3 → rung 2 (`glm-5.3-flash`), 4–5 → rung 3 (`kimi-for-coding`), 6–7 → rung 4 (`glm-5.4`). At 8 misses the Task is marked `blocked` and the loop moves on. |
 | **Refute round** | One visit by the Refuter agent, which is told the work is *not* done and must prove it with evidence. Capped at 3 visits. |
 | **Phase** | `pre` (before the PR exists) or `post` (after `open_pr`). The `phase` file changes what `pick` and `final_check` do. |
 | **Remainder** | Tasks 9+ from the planner, filed as a follow-up issue instead of being implemented. |
@@ -233,7 +233,7 @@ cycle, none reached visit 3. 12 `plan_review` visits hit their timeout.
 ```mermaid
 flowchart TD
     P["pick"] --> R{"origin/main merge conflict?"}
-    R -->|"yes"| RM["resolve_merge<br/>agent: glm-5.3"] --> RMG{"resolve_merge_gate"}
+    R -->|"yes"| RM["resolve_merge<br/>agent: glm-5.4"] --> RMG{"resolve_merge_gate"}
     RMG -->|"merge_ok, merge_return=task"| P
     RMG -->|"merge_attempts=1"| RM
     RMG -->|"merge_ok, merge_return=pr"| FM
@@ -245,7 +245,7 @@ flowchart TD
     CAP -->|"no"| MISS{"misses >= 8?"}
     MISS -->|"yes"| BLOCK["mark Task blocked, rescan"]
     BLOCK --> SCAN
-    MISS -->|"no"| RUNG["rung = 1 + misses/2<br/>1 box, 2 glm-5.3-flash,<br/>3 kimi-for-coding, 4 glm-5.3"]
+    MISS -->|"no"| RUNG["rung = 1 + misses/2<br/>1 box, 2 glm-5.3-flash,<br/>3 kimi-for-coding, 4 glm-5.4"]
     RUNG --> EX["excerpts"] --> IT["iterate_t1 to t4"] --> TBG{"task_block_gate"}
     TBG -->|"criterion block"| TRI["return_to_triage"]
     TBG -->|"none"| AF["autofix"] --> CK["check"] --> REC["record"] --> P
@@ -286,7 +286,7 @@ the green path, and `record` decides `passed` from `check_ok`, the receipt, the 
 | `iterate_t1` | the run's box (`coders-a`…`coders-d`, `qwen3.8-flash-next` on strix-infer), `reasoning_effort: medium` | 120m | **19.8 / 39.6** | 617 |
 | `iterate_t2` | `glm-5.3-flash` (z.ai) | 60m | — | 0 in this era |
 | `iterate_t3` | `kimi-for-coding` | 60m | — | 0 in this era |
-| `iterate_t4` | `glm-5.3` (z.ai) | 60m | — | 0 ever |
+| `iterate_t4` | `glm-5.4` (z.ai) | 60m | — | 0 ever |
 | `autofix` | shell | 15m | 1.0 / 1.4 | 607 |
 | `check` | shell | 20m | 1.7 / 4.1 | 607 |
 | `record`, `task_block_gate`, `pick` | shell | 1m / 1m / 5m | < 0.1 | 608 / 615 / 902 |
@@ -314,7 +314,7 @@ to `final_merge` in `phase=pre`. From there:
 | Stage | What it does | Model | Cap | Median / p90 |
 |---|---|---|---|---|
 | `final_merge` | Merges `origin/main`; a conflict routes to `resolve_merge`. | shell | 5m | 0.0 |
-| `resolve_merge` | Agent resolves the conflict, then `resolve_merge_gate` verifies no `MERGE_HEAD`, a clean tree, and a receipt; one retry allowed. | `glm-5.3` (class `coder-t4`) | 30m | 6.7 / 8.3 (5 visits) |
+| `resolve_merge` | Agent resolves the conflict, then `resolve_merge_gate` verifies no `MERGE_HEAD`, a clean tree, and a receipt; one retry allowed. | `glm-5.4` (class `coder-t4`) | 30m | 6.7 / 8.3 (5 visits) |
 | `final_check` | Runs the full net: `.fabro/setup.sh` and `.fabro/ci.sh` on the whole tree, writes `validated_tree`, builds the PR body, records `base_ref=main`. Routes `pr`, `fix`, `stuck` or `needs_human`. | shell | 20m | 4.5 / 9.3 |
 | `criterion_checks` | Runs only the commands `plan_gate` allowlisted, on the validated tree, and reverts any check that changes the checkout. Always exits 0. Skipped during the extra review pass, on a dirty tree, or without `timeout`. | shell | 30m | 0.0 |
 | `hygiene` | Counts test tampering (deleted tests, added skips, removed or tautological assertions) and code erosion over the PR's added lines; any tamper counter blocks. | shell | 5m | 0.0 |
@@ -325,8 +325,8 @@ to `final_merge` in `phase=pre`. From there:
 | `refute` | The adversarial reviewer. Read-only; must give `path:N` or a backticked command for every `not_met` criterion and an existing `file` for every defect. | `gpt-6-luna` (OpenAI), fallback `qwen3.8-27b` | 15m | 1.0 / 1.7 |
 | `refute_gate` | Applies the **evidence rule** first — findings without evidence are dropped into `refute_dropped.json` — then computes `pass`/`fail`. A failing round becomes Tasks (`r<round>c<N>`, `r<round>d<N>`) while `refute_visits < 3`. Writes `review/refute_verdict`, which `merge_gate` reads. When the loop is exhausted it routes `hold` whatever the verdict, and writes `fix_result.json` with `outcome: needs_human`. | shell | 1m | 0.0 |
 | `review_prep` | Prepares the standards/spec inputs; clears all three review contracts first so a stale file is never read as this round's. | shell | 2m | 0.0 |
-| `standards` | Documented standards rubric against the branch. | `glm-5.3` (z.ai) — every run since ralph-v2 04 (ADR 0034 D4), before it `kimi-k3`; fallbacks `hy4-preview` → `gpt-6.1-terra` | 30m | 7.1 / 10.4 on kimi-k3 |
-| `spec` | Judges the issue's acceptance criteria against the diff. | `glm-5.3` (z.ai) — the same change and chain | 20m | 3.1 / 5.5 on kimi-k3 |
+| `standards` | Documented standards rubric against the branch. | `glm-5.4` (z.ai) — every run since ralph-v2 04 (ADR 0034 D4), before it `kimi-k3`; fallbacks `qwen3.8-27b` → `gpt-6.1-terra` | 30m | 7.1 / 10.4 on kimi-k3 |
+| `spec` | Judges the issue's acceptance criteria against the diff. | `glm-5.4` (z.ai) — the same change and chain | 20m | 3.1 / 5.5 on kimi-k3 |
 | `review_gate` | Blocks only on severity `error`; `warning` and `info` are reported. On `tasks` it appends Tasks (`rv<round>s<N>`/`p<N>`); on `pass` it writes `fix_result.json` in the shape `merge_gate` checks 7–10 expect. One **extra review pass** is allowed when the third Refute round is spent and a blocking finding remains: `review_extra=pending`, only the blocking axes re-run, no Refuter, and the next visit routes `pass` regardless. | shell | 1m | 0.0 |
 | `open_pr` | Pushes the branch, opens the PR with the rendered body, adds `agent-authored`, and writes `pr_number`. Refuses to open a PR that already exists for the branch. | shell | — | 0.2 |
 | `file_remainder` | Files Tasks 9+ as one follow-up issue and links it. | shell | — | 0.0 |
@@ -416,14 +416,14 @@ The stylesheet is the authority; this table reproduces it with the fallback chai
 | `plan` | `.plan` | the run's box (`coders-a`…`coders-d`) | local strix box, `qwen3.8-flash-next` | medium | `zai:glm-5.3-flash`, `openai:gpt-6-luna` |
 | `plan_review` | `.plan-review` | the run's box | local box | medium | same as above |
 | `iterate_t1` | `.coder` | the run's box | local box | medium | same as above |
-| `iterate_t2` | `.coder-t2` | `glm-5.3-flash` | z.ai | — | `zai:glm-5.3` |
-| `iterate_t3` | `.coder-t3` | `kimi-for-coding` | Kimi | — | `zai:glm-5.3` |
-| `iterate_t4` | `.coder-t4` | `glm-5.3` | z.ai | — | `orfallback:hy4-preview`, `openai:gpt-6.1-terra` (no Kimi rung) |
-| `resolve_merge` | `coder-t4` | `glm-5.3` | z.ai | — | `orfallback:hy4-preview`, `openai:gpt-6.1-terra` |
+| `iterate_t2` | `.coder-t2` | `glm-5.3-flash` | z.ai | — | `zai:glm-5.4` |
+| `iterate_t3` | `.coder-t3` | `kimi-for-coding` | Kimi | — | `zai:glm-5.4` |
+| `iterate_t4` | `.coder-t4` | `glm-5.4` | z.ai | — | `orfallback:qwen3.8-27b`, `openai:gpt-6.1-terra` (no Kimi rung) |
+| `resolve_merge` | `coder-t4` | `glm-5.4` | z.ai | — | `orfallback:qwen3.8-27b`, `openai:gpt-6.1-terra` |
 | `resolve_base` | `.merge-resolve` | the run's box | local box | medium | box chain |
 | `local_standards`, `local_spec` | `.review-local` | the run's box | local box | medium | box chain |
 | `refute` | `.refute` | `gpt-6-luna` | OpenAI | — | `orfallback:qwen3.8-27b` |
-| `standards`, `spec` | `.review-standards` / `.review-spec` | `glm-5.3` | z.ai | — | `orfallback:hy4-preview`, `openai:gpt-6.1-terra` |
+| `standards`, `spec` | `.review-standards` / `.review-spec` | `glm-5.4` | z.ai | — | `orfallback:qwen3.8-27b`, `openai:gpt-6.1-terra` |
 | `learn` | `.learn` | the run's box | local box | medium | box chain |
 | everything else | shell nodes | — | — | — | — |
 

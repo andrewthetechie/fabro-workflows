@@ -186,9 +186,10 @@ small_default = true
 # / KIMI_API_KEY). These take effect without a restart.
 #
 # `zai` is a lithos BUILT-IN provider already pointed at the Coding Plan
-# endpoint; the overlay only adds the glm-5.3 model row (glm-4.7 and glm-5.2 are
-# built in). `high-reasoning` is a role alias on zai:glm-5.3; its kimi-k3
-# overflow now lives in issue-triage's [run.model.fallbacks] (ADR 0003 reversed).
+# endpoint; the overlay adds the model rows the built-in catalog is missing
+# (glm-4.7 and glm-5.2 are built in). `high-reasoning` is a role alias on
+# zai:glm-5.3; its kimi-k3 overflow now lives in issue-triage's
+# [run.model.fallbacks] (ADR 0003 reversed).
 [llm.providers.zai.models."glm-5.3"]
 display_name = "GLM 5.3 (z.ai coding plan)"
 api_model = "glm-5.3"
@@ -209,6 +210,25 @@ capabilities = { text = true, tools = true, reasoning = true }
 display_name = "GLM 5.3 Flash (z.ai coding plan)"
 api_model = "glm-5.3-flash"
 limits = { context_tokens = 262144, max_output_tokens = 16384 }
+capabilities = { text = true, tools = true, reasoning = true }
+
+# glm-5.4 (2026-12-05): both ralph arms' hosted reviewers (`.review-standards`,
+# `.review-spec`) and ralph's `.coder-t4`. The built-in catalog stops at glm-5.3, so this
+# row is the ONLY thing that makes the id resolve to z.ai: without it `glm-5.4` is
+# `Unknown model`, the request leaves for the `openai` provider (unprefixed ids fall to
+# the default provider), OpenAI answers "model does not exist", and
+# [run.model.fallbacks] hands the stage to its first rung. That is how every hosted review
+# between 2026-12-01 (commit 72be5a7, which moved the graphs to glm-5.4) and 2026-12-05
+# ran on OpenRouter's hy4-preview while the z.ai coding plan sat idle. Add a row here at
+# the same time as any graph starts naming a new id, and prove it with
+# `fabro model test -m glm-5.4`, which must report provider `zai`.
+#
+# The window is carried over from glm-5.3 (202752/16384) rather than measured; raise it
+# only with a number from z.ai, because fabro budgets against this row.
+[llm.providers.zai.models."glm-5.4"]
+display_name = "GLM 5.4 (z.ai coding plan)"
+api_model = "glm-5.4"
+limits = { context_tokens = 202752, max_output_tokens = 16384 }
 capabilities = { text = true, tools = true, reasoning = true }
 
 # Kimi is Anthropic-shaped (codecs = ["anthropic-messages"]) and has no built-in
@@ -266,9 +286,11 @@ display_name = "OpenRouter (kimi quota fallback)"
 base_url = "https://openrouter.ai/api/v1"
 auth = { type = "bearer" }
 
-# hy4-preview (2026-11-24): the first rung of `ralph-v2`'s hosted `glm-5.3` chain
-# (`glm-5.3` -> `orfallback:hy4-preview` -> `openai:gpt-6.1-terra`), so a z.ai outage keeps
-# the hosted reviews running. The live overlay has this row; the example was missing it.
+# hy4-preview (2026-11-24): UNUSED since 2026-12-05, when the operator took it out of
+# every `[run.model.fallbacks]` chain (it held the first rung of both ralph arms' `glm-5.4`
+# chain; `orfallback:qwen3.8-27b` holds it now). Kept defined, like `gpt-6.1-sol`, because
+# the live overlay still carries the row and deleting it here would misdescribe the host.
+# The live overlay has this row; the example was missing it until 2026-11-24.
 [llm.providers.orfallback.models."hy4-preview"]
 display_name = "Tencent HY4 preview (OpenRouter)"
 api_model = "tencent/hy4-preview"
@@ -294,7 +316,8 @@ enabled = false
 # and `dependabot`, since 2026-10-14 for cost; ADR 0013 D6 amendment) and as the
 # implementer's final escalation rung (`backlog`'s `coders-*` fallback chains).
 # `gpt-6.1-sol` was the Refuter before that and stays defined, unused. `gpt-6.1-terra` is
-# the last rung of `ralph`'s and `ralph-v2`'s `glm-5.3` chain (after `orfallback:hy4-preview`):
+# the last rung of `ralph`'s and `ralph-v2`'s `glm-5.4` chain (after
+# `orfallback:qwen3.8-27b`):
 # the built-in catalog knows only `gpt-5.6-terra`, which this OpenAI project cannot use, so the
 # row is defined here like the other two (live overlay since 2026-11-26). Verify with
 # `fabro model test -m <model>`, which must report provider `openai`. Takes effect

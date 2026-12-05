@@ -7,13 +7,21 @@ graph = "workflow.fabro"
 # to the next one. One row differs from backlog's on purpose, and the graph comment
 # above `model_stylesheet` carries the reasoning:
 #
-#   "glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+#   "glm-5.4" = ["orfallback:qwen3.8-27b", "openai:gpt-6.1-terra"]
 #     The two pre-PR reviewers (`.review-standards`, `.review-spec`) and `.coder-t4` are
 #     the stages that request glm-5.4: both arms review on it (ADR 0034 D4), and it is
 #     the top rung of the Iteration ladder. backlog's row escalates it to Kimi first;
 #     ralph has no `kimi-k3` row at all since ralph-v2 04, so its chain is OpenRouter's
-#     hy4-preview and then OpenAI's gpt-6.1-terra (a model row in the settings overlay;
+#     qwen3.8-27b and then OpenAI's gpt-6.1-terra (a model row in the settings overlay;
 #     the built-in catalog's gpt-5.6-terra is not available to this OpenAI project).
+#     hy4-preview was the first rung until 2026-12-05; the operator took it out of every
+#     chain, so `orfallback` carries only qwen3.8-27b now.
+#
+#     `glm-5.4` has no built-in catalog entry either: the host overlay carries
+#     `[llm.providers.zai.models."glm-5.4"]` (ops/settings.toml.example). Without that row
+#     the id is `Unknown model`, the request leaves for provider `openai`, and the chain
+#     answers from its first rung -- on 2026-12-05 that meant every hosted review ran on
+#     hy4 while the z.ai plan sat idle.
 #     That chain is a fallback and not a home: a visit that lands on the second rung is
 #     billed by OpenAI, which is why C11 in `fabro-monitor.sh` alerts on any failover to
 #     terra (ralph-v2 02).
@@ -43,7 +51,7 @@ graph = "workflow.fabro"
 "glm-5.3-flash" = ["zai:glm-5.4"]
 kimi-for-coding = ["zai:glm-5.4"]
 # The two pre-PR reviewers and the top Iteration rung. See the header: no Kimi rung.
-"glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+"glm-5.4" = ["orfallback:qwen3.8-27b", "openai:gpt-6.1-terra"]
 
 # Checkpoints still COMMIT after every stage, but fabro no longer PUSHES them
 # (ADR 0011 D1). Every checkpoint is an allow-empty commit, and once the PR exists

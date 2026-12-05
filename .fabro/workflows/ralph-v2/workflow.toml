@@ -16,12 +16,20 @@ graph = "workflow.fabro"
 #     to a box, and C11 in `fabro-monitor.sh` alerts on any failover at all (E17,
 #     ralph-v2 02). The first rung is flash's, the second is Kimi's.
 #
-#   "glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+#   "glm-5.4" = ["orfallback:qwen3.8-27b", "openai:gpt-6.1-terra"]
 #     The two hosted reviewers (`.review-standards`, `.review-spec`) are its stages, in
-#     both arms (E14, E18), and so is any stage left on glm-5.4 by a fallback. The second
-#     rung is gpt-6.1-terra, a model row in the settings overlay (the built-in catalog's
+#     both arms (E14, E18), and so is any stage left on glm-5.4 by a fallback. The first
+#     rung is OpenRouter's qwen3.8-27b, so a z.ai outage leaves GLM (hy4-preview held this
+#     slot until 2026-12-05 and is out of every chain now); the second rung is
+#     gpt-6.1-terra, a model row in the settings overlay (the built-in catalog's
 #     gpt-5.6-terra is not available to this OpenAI project). That chain is a fallback and
 #     not a home: a visit on its second rung is billed by OpenAI.
+#
+#     `glm-5.4` itself has no built-in catalog entry: the host overlay carries
+#     `[llm.providers.zai.models."glm-5.4"]` (ops/settings.toml.example). Without that row
+#     the id is `Unknown model`, the request leaves for provider `openai`, and the chain
+#     answers from its first rung -- which on 2026-12-05 meant every hosted review ran on
+#     hy4 while the z.ai plan sat idle.
 #
 # Keys containing a dot MUST be quoted or the TOML parse fails with a 422 at automation
 # fire time. Fallbacks are non-recursive: one lookup from the original request.
@@ -46,7 +54,7 @@ graph = "workflow.fabro"
 "glm-5.3-flash" = ["kimi:kimi-for-coding"]
 kimi-for-coding = ["zai:glm-5.4"]
 # The two hosted reviewers, and any stage a fallback row left here. See the header.
-"glm-5.4" = ["orfallback:hy4-preview", "openai:gpt-6.1-terra"]
+"glm-5.4" = ["orfallback:qwen3.8-27b", "openai:gpt-6.1-terra"]
 
 # Checkpoints still COMMIT after every stage, but fabro no longer PUSHES them
 # (ADR 0011 D1). Every checkpoint is an allow-empty commit, and once the PR exists
