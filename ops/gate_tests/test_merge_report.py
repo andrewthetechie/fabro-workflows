@@ -443,6 +443,254 @@ def test_render_rulings(ck, tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# refuter-escalation (docs/plans/refuter-escalation task 05, C8): the report lists the
+# escalation's rulings. Only ralph and ralph-v2 write review/refute_escalation_checked.json,
+# after gpt-6.1-terra judges a Refuter hold; a non-met criterion the judge cleared carries
+# ` (cleared on escalation: <ground>)`, and the Refuter section gains an Escalation block.
+# With the file missing, `[]` or not an array, the comment is byte for byte the one the
+# program before the escalation rendered: that program is kept below and rendered by the
+# same render_comment.sh, with only its `-f` swapped (it ignores the new --slurpfile).
+# ---------------------------------------------------------------------------
+RENDER_JQ_BEFORE_ESCALATION = r'''
+def NL: [10] | implode;
+def nz($a): ($a // []);
+def shipped: ($kind != "needs-human") or ($delivery == "delivered") or ($delivery == "pushed_on_stop") or ($delivery == "unchanged");
+def sev: (.severity // "info");
+def QT: [34] | implode;
+def tx($v): ($v // "") | tostring | gsub("[[:space:]]+"; " ");
+def ruling_line:
+  "- **" + tx(.ruling) + "** - " + tx(.counter) + " in " + tx(.file) + " - " + (tx(.basis) | if . == "" then "none" else . end)
+  + (tx(.evidence) as $e | if $e == "" then "" elif .basis == "replacement" then " " + $e else " " + QT + $e + QT end)
+  + " - " + tx(.reason)
+  + (if .ruling == "tampering" then " - scenario: " + tx(.scenario) else "" end);
+def loc:
+  (nz(.files) | if length > 0 then .[0] else null end) as $f
+  | if $f == null then "" else "**" + $f + (if .line then ":" + (.line|tostring) else "" end) + "** - " end;
+def one($axis):
+  "- " + (if .id then "**" + .id + " | " + $axis + "** - " else "" end) + loc
+  + "[" + sev + "] " + (.message // .description // "(no description)")
+  + (if (.suggestion // "") != "" then NL + "  - _Suggested:_ " + .suggestion else "" end);
+
+($std[0] // {}) as $S | ($spc[0] // {}) as $P | ($fix[0] // {}) as $F | nz($cm[0]) as $C | ($cfix[0] // {}) as $X | ($ref[0] // {}) as $RF | ($hyg[0] // {}) as $HG | ($hrl[0] // [] | if type == "array" then [ .[] | select(type == "object") ] else [] end) as $HR
+| ( (nz($S.findings) | map(. + {_a:"standards"}))
+  + (nz($P.findings) | map(. + {_a:"spec"}))
+  + (nz($F.own_findings) | map(. + {_a:"correctness"})) ) as $all
+| [
+  ( if $kind == "merged"
+    then "## Merged automatically"
+       + (if ($F.risk // null) != null then " - risk " + ($F.risk|tostring) + "/5" else "" end)
+    elif $kind == "needs-human"
+    then "## AI PR review stopped - human needed"
+    elif $kind == "queued"
+    then "## AI PR review complete - queued to merge on green"
+       + (if ($F.risk // null) != null then " - risk " + ($F.risk|tostring) + "/5" else "" end)
+    else "## AI PR review complete"
+       + (if ($F.risk // null) != null then " - risk " + ($F.risk|tostring) + "/5" else "" end) end ),
+  "",
+  "Reviewed HEAD: `" + $head + "`",
+  "",
+  ( if $kind == "needs-human" then "**Reason:** " + $reason
+    else ($F.summary // "_No summary was produced._") end ),
+  "",
+  "| Axis | Verdict |",
+  "| --- | --- |",
+  "| Standards | " + ($S.decision // "_did not run_") + " |",
+  "| Spec | " + ($P.decision // "_did not run_") + " |",
+  "| Review and fix | " + ($F.outcome // "_did not run_") + " |",
+  "| Refuter | " + (if $rverdict == "" then "_did not run_" else $rverdict end) + " |",
+  "| Diff hygiene | " + (if ($HG.blocking | type) != "array" then "_did not run_" elif ($HG.blocking | length) == 0 then (if ($HG.cleared | type) == "array" and ($HG.cleared | length) > 0 then "clear (" + ($HG.cleared | length | tostring) + " ruled)" else "clear" end) else "blocked: " + ($HG.blocking | join(", ")) end) + " |",
+  "",
+  "### Unmet criteria", "",
+  ( if ($RF.criteria | type) != "array" then "_The Refuter did not return a result, so no criterion was checked._"
+    else ( [ $RF.criteria[] | select(.status != "met") | "- **" + .status + "** - " + .criterion + " - " + .evidence ]
+           | if length == 0 then "_None: the Refuter found every criterion met._" else join(NL) end ) end ),
+  "",
+  "### Findings", "",
+  ( $all | if length == 0 then "_None recorded._" else [ .[] | one(._a) ] | join(NL) end ),
+  "",
+  ( if shipped then "### Fixes applied" else "### Fixes made in this run but NOT pushed" end ), "",
+  ( if (shipped | not) and ((nz($F.fixes_applied) | length) > 0)
+    then "_The run stopped before these reached the PR branch. They exist only in the run's sandbox, and the branch does not have them._", ""
+    elif $delivery == "pushed_on_stop" and ((nz($F.fixes_applied) | length) > 0)
+    then "_Pushed to the PR branch when the run stopped, before the run finished checking them. GitHub CI on this head is the check that counts._", ""
+    else empty end ),
+  ( nz($F.fixes_applied)
+    | if length == 0 then "_None recorded._"
+      else [ .[] | (. + {id: (.finding_id // .id)}) | one(.axis // "fix") ] | join(NL) end ),
+  "",
+  "### Not fixed and why", "",
+  ( nz($F.not_fixed)
+    | if length == 0 then "_None recorded._"
+      else [ .[] | "- **" + (if .finding_id then .finding_id + ": " else "" end)
+                 + .original_finding + "** - " + .reason ] | join(NL) end ),
+  "",
+  "### Refuter", "",
+  ( if ($RF.criteria | type) != "array" then "_The refuter did not return a result._"
+    else ( [ $RF.criteria[] | "- **" + .status + "** - " + .criterion + " - " + .evidence ]
+         + [ (nz($RF.defects) | .[]) | "- **defect** - " + .file + (if (.line | type) == "number" then ":" + (.line | tostring) else "" end) + " - " + .scenario ]
+         + [ $HR[] | select(.ruling == "tampering") | "- **defect** - " + tx(.file) + " - " + tx(.scenario) + " (ruled tampering)" ] )
+         | join(NL) end ),
+  "",
+  ( ($rfx[0] // {}) as $RFX
+    | if ($RFX.addressed | type) == "array"
+      then "One fix turn ran after the refuter's first verdict: " + (($RFX.addressed | length) | tostring) + " addressed, " + ((nz($RFX.not_addressed) | length) | tostring) + " not."
+      else empty end ),
+  ( if ($pd | length) > 0
+    then [ "### Post-deploy checks", "", "Not checked by the agents. Verify after deploy.", "", ($pd | rtrimstr(NL)), "" ] | join(NL)
+    else empty end ),
+  "### Diff hygiene", "",
+  ( if ($HG.tamper | type) != "object" then "_The counters did not run._"
+    elif ($HG.error | type) == "string" then "_The counters could not be computed: " + $HG.error + "._"
+    else [ ($HG.tamper + ($HG.erosion // {})) | to_entries[] | select(.value > 0) | .key + " " + (.value | tostring) ] as $nz
+      | (if ($nz | length) == 0 then "No counter fired." else "Counters: " + ($nz | join(", ")) + ". Erosion mode: " + ($HG.erosion_mode // "report") + "." end)
+        + (if $HG.config == "invalid" then " The base branch .fabro/hygiene.json is not valid, so the defaults were used and the merge is refused." else "" end)
+        + (if (($HG.tamper.config_changed // 0) > 0) then " This pull request changes .fabro/hygiene.json, .fabro/test.toml, .fabro/ci.sh or .fabro/scout.toml, so it is not auto-merged." else "" end)
+        + ( nz($HG.samples) | if length == 0 then ""
+            else NL + NL + ([ .[] | "- `" + .file + (if .line then ":" + (.line | tostring) else "" end) + "` " + .counter + " - `" + .text + "`" ] | join(NL)) end ) end )
+    + (if ($HR | length) == 0 then "" else NL + NL + "Refuter rulings on the hits:" + NL + NL + ([ $HR[] | ruling_line ] | join(NL)) end),
+  "",
+  ( if $kind == "queued"
+    then [ "### Merge queue", "",
+           "Every merge gate passed. This run did not wait for CI. The merge queue (ADR 0024) squash-merges this PR when the checks on head `" + $qhead[0:8] + "` are green and GitHub reports it mergeable. If CI fails, the queue reruns the failed jobs once, then labels the PR `ai-review-needs-human`. Any push that the queue did not make cancels this approval.", "" ] | join(NL)
+    else empty end ),
+  "### Commits with changes", "",
+  ( $C | if length == 0 then "_This review made no file changes._"
+         else [ .[] | (if shipped then "- [`" + .short + "`](" + $prurl + "/commits/" + .sha + ")" else "- `" + .short + "`" end)
+                    + " - `" + .stage + "` - " + .stat ] | join(NL) end ),
+  ( if ($X | length) > 0
+    then [ "", "### CI fixes", "",
+           ( (nz($X.checks) | if length == 0 then "GitHub checks" else join(", ") end) as $lbl
+             | "- **" + $lbl + "** - "
+               + ( if $X.outcome == "cannot_fix"
+                   then "_Could not fix:_ " + ($X.reason // "(no reason given)")
+                   else ($X.summary // "(no summary given)") end ) ) ]
+             | join(NL)
+    else empty end ),
+  ( if ($rb | length) > 0
+    then [ "", "### Base re-merge", "", ($rb | rtrimstr(NL)) ] | join(NL)
+    else empty end ),
+  ( if $kind == "merged"
+    then [ "", "### Merged", "",
+           "Squash-merged as `" + $subject + "`."
+             + (if $issue == "" then "" else " Resolves #" + $issue + "." end) ]
+            | join(NL)
+    else empty end ),
+  ( if $kind == "blocked"
+    then [ "", "### Not auto-merged", "",
+           "**Reason:** " + (if $block == "" then "The merge was blocked, but no reason was recorded." else $block end),
+           "",
+           "Everything else about this review stands. Merge it by hand when you are happy with it." ]
+            | join(NL)
+    else empty end )
+]
++ (if ($F.notes // "") != "" then ["", "### Notes", "", $F.notes] else [] end)
+| join(NL)
+'''
+
+ESCALATION = ('[{"id":"c1","kind":"criterion","status":"not_met","text":"The screen offers a Resend email action",'
+              '"ruling":"clear","ground":"met","evidence":"src/mail.py:2 sends it","check":"ok"},'
+              '{"id":"c2","kind":"criterion","status":"unverifiable","text":"a sign-in works","ruling":"uphold","ground":"met",'
+              '"evidence":"src/\\ngone.py:9\\tdoes   it","check":"src/gone.py is not a file in the checkout"},'
+              '{"id":"d1","kind":"defect","status":"defect","text":"a.py:9: crashes on empty","ruling":"uphold","ground":"none",'
+              '"evidence":"it stands","check":"ok"}]\n')
+UNMET = ("^- [*][*]not_met[*][*] [(]cleared on escalation: met[)] - The screen offers a Resend email action - "
+         "EmailVerificationScreen[.]tsx:66 only re-checks$")
+
+
+def refuter_section(c: str) -> str:
+    return run(["awk", "/^### Refuter$/{s=1; next} s && /^### /{s=0} s"], stdin=c + "\n").out
+
+
+def check_escalation_render(ck, T, render, who):
+    esc = T / "review/refute_escalation_checked.json"
+    write(T / "review/refute.json", '{"summary":"s","criteria":[{"criterion":"The screen offers a Resend email action","status":"not_met",'
+          '"evidence":"EmailVerificationScreen.tsx:66 only re-checks"},{"criterion":"429 shows its copy","status":"met","evidence":"ok"},'
+          '{"criterion":"a sign-in works","status":"unverifiable","evidence":"needs Auth0"}],"defects":[{"file":"a.py","line":9,"scenario":"crashes on empty"}]}\n')
+    write(T / "review/refute_verdict", "fail\n")
+    write(T / "review/hygiene.json", HYG_BLOCKED)
+
+    # 1. Byte for byte as before: the file missing, and every kind of comment.
+    rm(esc)
+    base = {k: render(k) for k in ("blocked", "merged", "needs-human", "queued", "complete")}
+    ck(f"{who}: no escalation file: no block and no mark", "0", count("Escalation (gpt-6.1-terra)|cleared on escalation", base["blocked"], flags="E"))
+    ck(f"{who}: no escalation file: the unmet lines are as before, in both sections", "2",
+       count("^- [*][*]not_met[*][*] - The screen offers a Resend email action - EmailVerificationScreen[.]tsx:66 only re-checks$", base["blocked"]))
+    for label, body in (("empty array", "[]\n"), ("an object", '{"ruling":"clear"}\n'), ("not JSON", "[{\n"),
+                        ("two arrays", "[]\n[]\n"), ("zero bytes", "")):
+        write(esc, body)
+        same = all(render(k) == base[k] for k in base)
+        ck(f"{who}: escalation file {label}: every comment as with no file", "same", "same" if same else "differs")
+
+    # 2. A cleared criterion, and 3. the block.
+    write(esc, ESCALATION)
+    c = render("blocked")
+    um = run(["awk", "/^### Unmet criteria$/{s=1; next} s && /^### /{s=0} s"], stdin=c + "\n").out
+    ck(f"{who}: a cleared criterion carries its ground", "1", count(UNMET, um))
+    ck(f"{who}: an upheld criterion's line is as before", "1",
+       count("^- [*][*]unverifiable[*][*] - a sign-in works - needs Auth0$", um))
+    ck(f"{who}: only cleared criteria carry a mark", "1", count("cleared on escalation", um))
+    ref = refuter_section(c)
+    ck(f"{who}: the block's heading, after the Refuter's lines", "1",
+       count("^Escalation [(]gpt-6[.]1-terra[)]: 1 of 3 held finding[(]s[)] cleared[.]$", ref))
+    ck(f"{who}: the Refuter's own lines stay", "2", count("^- [*][*](not_met|defect)[*][*] - ", ref, flags="E"))
+    ck(f"{who}: a blank line before and after the heading", "1",
+       "1" if "\n\nEscalation (gpt-6.1-terra): 1 of 3 held finding(s) cleared.\n\n" in c else "0")
+    ck(f"{who}: one line per ruling, in the file's order", "3", count("^- [*][*](clear|uphold)[*][*] [cd][0-9] [(]", ref, flags="E"))
+    ck(f"{who}: the cleared entry", "1",
+       count("^- [*][*]clear[*][*] c1 [(]met[)] - The screen offers a Resend email action - src/mail[.]py:2 sends it$", ref))
+    ck(f"{who}: an upheld entry shows its check, and 4. whitespace collapses to one space", "1",
+       count("^- [*][*]uphold[*][*] c2 [(]met[)] - a sign-in works - src/ gone[.]py:9 does it - check: src/gone[.]py is not a file in the checkout$", ref))
+    ck(f"{who}: a model uphold carries no check", "1", count("^- [*][*]uphold[*][*] d1 [(]none[)] - a[.]py:9: crashes on empty - it stands$", ref))
+    ck(f"{who}: no check on an ok entry", "0", count("^- [*][*]clear[*][*] c1 .*check:", ref, flags="E"))
+    ck(f"{who}: the block sits before Diff hygiene", "yes",
+       "yes" if c.find("Escalation (gpt-6.1-terra)") < c.find("### Diff hygiene") else "no")
+    ck(f"{who}: everything else in the comment is as before", "True",
+       str(render("blocked").replace("\n\nEscalation (gpt-6.1-terra): 1 of 3 held finding(s) cleared.\n\n- **clear** c1 (met) - The screen offers a Resend email action - src/mail.py:2 sends it\n- **uphold** c2 (met) - a sign-in works - src/ gone.py:9 does it - check: src/gone.py is not a file in the checkout\n- **uphold** d1 (none) - a.py:9: crashes on empty - it stands", "")
+          .replace(" (cleared on escalation: met)", "") == base["blocked"]))
+    write(esc, '[{"id":"c9","kind":"criterion","status":"not_met","text":"another","ruling":"clear","ground":"pre_existing","evidence":"origin/main:a.py:3","check":"ok"},'
+               '{"id":"d1","kind":"defect","status":"defect","text":"a.py:9: crashes on empty","ruling":"uphold","ground":"none","evidence":"","check":"no single ruling"}]\n')
+    ref = refuter_section(render("merged"))
+    ck(f"{who}: the count is clears over entries", "1", count("^Escalation [(]gpt-6[.]1-terra[)]: 1 of 2 held finding[(]s[)] cleared[.]$", ref))
+    ck(f"{who}: an entry with no check reason prints none", "0", count("^- [*][*]clear[*][*] c9 .*check:", ref, flags="E"))
+    ck(f"{who}: a no-single-ruling check is shown", "1", count("^- [*][*]uphold[*][*] d1 [(]none[)] - a[.]py:9: crashes on empty -  - check: no single ruling$", ref))
+    ck(f"{who}: a mark only for a criterion the report lists", "0", count("cleared on escalation", render("merged")))
+    rm(esc)
+
+
+def test_render_escalation(ck, tmp_path):
+    T = tmp_path / "render_escalation"
+    render, _ = rulings_render_env(T, extract(SHARED, "rm_setup"))
+    old = write(T / "render_old.jq", RENDER_JQ_BEFORE_ESCALATION + "\n")
+    write(T / "render_old.sh", run(["sed", f"s#-f {T}/render.jq#-f {old}#", T / "render_comment.sh"]).out)
+    render_old = lambda kind: sh(T / "render_old.sh", kind, cwd=T).out
+    esc = T / "review/refute_escalation_checked.json"
+    write(T / "review/refute.json", '{"summary":"s","criteria":[{"criterion":"The screen offers a Resend email action","status":"not_met",'
+          '"evidence":"EmailVerificationScreen.tsx:66 only re-checks"}],"defects":[{"file":"a.py","line":9,"scenario":"crashes on empty"}]}\n')
+    write(T / "review/refute_verdict", "fail\n")
+    write(T / "review/hygiene.json", HYG_BLOCKED)
+    # The old program is the one this task replaced, and it renders what the new one renders
+    # whenever the escalation file holds no array: byte for byte, for every kind of comment.
+    rm(esc)
+    for k in ("blocked", "merged", "needs-human", "queued", "complete"):
+        ck(f"render: no escalation file: {k} is the pre-escalation comment, byte for byte", "same",
+           "same" if render(k) == render_old(k) else "differs")
+    ck("render: the old program is this one's predecessor, not itself", "True",
+       str("RENDER_JQ" not in RENDER_JQ_BEFORE_ESCALATION and "resc" not in RENDER_JQ_BEFORE_ESCALATION
+           and "Escalation" not in RENDER_JQ_BEFORE_ESCALATION))
+    for label, body in (("empty array", "[]\n"), ("an object", '{"ruling":"clear"}\n')):
+        write(esc, body)
+        ck(f"render: {label}: every kind is the pre-escalation comment, byte for byte", "same",
+           "same" if all(render(k) == render_old(k) for k in ("blocked", "merged", "needs-human", "queued", "complete")) else "differs")
+    check_escalation_render(ck, T, render, "render")
+    # ralph's and ralph-v2's merge_prep carry the same renderer: R10 holds their scripts to
+    # rm_setup's, and the rulings test above runs ralph's; this runs ralph-v2's too.
+    from harness import RAPH2
+    T2 = tmp_path / "render_escalation_v2"
+    render2, _ = rulings_render_env(T2, extract(RAPH2, "merge_prep"))
+    check_escalation_render(ck, T2, render2, "merge_prep (ralph-v2)")
+
+
+# ---------------------------------------------------------------------------
 # the report's commit list (real git): only the review's own commits. pr-review's
 # rebase_check moved run_base_sha past the rebase, and the render excludes origin/<base>, so
 # neither a rebase nor resolve_base's merge (#37) lists base commits.

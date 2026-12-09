@@ -62,6 +62,17 @@ digraph ReviewMerge {
     // ruling is also a defect line in the Refuter section, whose source, refute.json, never
     // holds it: without that line a fail on tampering alone named no defect there. ralph's
     // `merge_prep` is this script byte for byte (R10).
+    //
+    // refuter-escalation (2026-12-08, C8): the report lists the escalation's rulings. Only
+    // ralph and ralph-v2 write review/refute_escalation_checked.json, after gpt-6.1-terra
+    // judges a Refuter hold; render_comment.sh copies it into the render tree when it is
+    // one JSON array and writes `[]` otherwise, as the rulings line does. A non-met
+    // criterion the judge cleared renders with ` (cleared on escalation: <ground>)` after
+    // its status, and the Refuter section gains an `Escalation (gpt-6.1-terra): N of M held
+    // finding(s) cleared.` block with one line per ruling, its `check` when it is not ok.
+    // With the file missing, empty or not an array, every backlog, pr-review and dependabot
+    // comment renders byte for byte as before. ralph's and ralph-v2's `merge_prep` are this
+    // script byte for byte (R10).
     rm_setup [label="Prepare review and merge", shape=parallelogram, output_schema="routing",
         script="set -e
 mkdir -p /tmp/fabro /tmp/fabro/review /tmp/fabro/feedback
@@ -113,7 +124,17 @@ def one($axis):
   + (if (.suggestion // \"\") != \"\" then NL + \"  - _Suggested:_ \" + .suggestion else \"\" end);
 
 ($std[0] // {}) as $S | ($spc[0] // {}) as $P | ($fix[0] // {}) as $F | nz($cm[0]) as $C | ($cfix[0] // {}) as $X | ($ref[0] // {}) as $RF | ($hyg[0] // {}) as $HG | ($hrl[0] // [] | if type == \"array\" then [ .[] | select(type == \"object\") ] else [] end) as $HR
-| ( (nz($S.findings) | map(. + {_a:\"standards\"}))
+| ($resc[0] // [] | if type == \"array\" then [ .[] | select(type == \"object\") ] else [] end) as $RE
+| def cleared_mark($t):
+  ([ $RE[] | select(.ruling == \"clear\" and ((.text | tostring) == ($t | tostring))) | .ground ] | .[0]) as $g
+  | if $g == null then \"\" else \" (cleared on escalation: \" + ($g | tostring) + \")\" end;
+  def escalation_block:
+  if ($RE | length) == 0 then \"\"
+  else NL + NL + \"Escalation (gpt-6.1-terra): \" + ([$RE[] | select(.ruling == \"clear\")] | length | tostring) + \" of \" + ($RE | length | tostring) + \" held finding(s) cleared.\"
+       + NL + NL + ([ $RE[] | \"- **\" + tx(.ruling) + \"** \" + tx(.id) + \" (\" + tx(.ground) + \") - \" + tx(.text) + \" - \" + tx(.evidence)
+                     + (if (.check // \"ok\") != \"ok\" then \" - check: \" + tx(.check) else \"\" end) ] | join(NL))
+  end;
+  ( (nz($S.findings) | map(. + {_a:\"standards\"}))
   + (nz($P.findings) | map(. + {_a:\"spec\"}))
   + (nz($F.own_findings) | map(. + {_a:\"correctness\"})) ) as $all
 | [
@@ -143,7 +164,7 @@ def one($axis):
   \"\",
   \"### Unmet criteria\", \"\",
   ( if ($RF.criteria | type) != \"array\" then \"_The Refuter did not return a result, so no criterion was checked._\"
-    else ( [ $RF.criteria[] | select(.status != \"met\") | \"- **\" + .status + \"** - \" + .criterion + \" - \" + .evidence ]
+    else ( [ $RF.criteria[] | select(.status != \"met\") | \"- **\" + .status + \"**\" + cleared_mark(.criterion) + \" - \" + .criterion + \" - \" + .evidence ]
            | if length == 0 then \"_None: the Refuter found every criterion met._\" else join(NL) end ) end ),
   \"\",
   \"### Findings\", \"\",
@@ -170,7 +191,7 @@ def one($axis):
     else ( [ $RF.criteria[] | \"- **\" + .status + \"** - \" + .criterion + \" - \" + .evidence ]
          + [ (nz($RF.defects) | .[]) | \"- **defect** - \" + .file + (if (.line | type) == \"number\" then \":\" + (.line | tostring) else \"\" end) + \" - \" + .scenario ]
          + [ $HR[] | select(.ruling == \"tampering\") | \"- **defect** - \" + tx(.file) + \" - \" + tx(.scenario) + \" (ruled tampering)\" ] )
-         | join(NL) end ),
+         | join(NL) end + escalation_block ),
   \"\",
   ( ($rfx[0] // {}) as $RFX
     | if ($RFX.addressed | type) == \"array\"
@@ -236,6 +257,7 @@ for f in standards spec fix_result ci_fix_result refute refute_fix hygiene; do
   if [ -s \"$R/$f.json\" ] && jq -e 'type == \"object\"' \"$R/$f.json\" >/dev/null 2>&1; then cp \"$R/$f.json\" \"$T/$f.json\"; else echo '{}' > \"$T/$f.json\"; fi
 done
 if [ -s \"$R/hygiene_rulings.json\" ] && jq -s -e 'length == 1 and (.[0] | type) == \"array\"' \"$R/hygiene_rulings.json\" >/dev/null 2>&1; then cp \"$R/hygiene_rulings.json\" $T/hygiene_rulings.json; else echo '[]' > $T/hygiene_rulings.json; fi
+if [ -s \"$R/refute_escalation_checked.json\" ] && jq -s -e 'length == 1 and (.[0] | type) == \"array\"' \"$R/refute_escalation_checked.json\" >/dev/null 2>&1; then cp \"$R/refute_escalation_checked.json\" $T/refute_escalation_checked.json; else echo '[]' > $T/refute_escalation_checked.json; fi
 if [ -s \"$R/post_deploy.md\" ]; then cp \"$R/post_deploy.md\" $T/post_deploy.md; else : > $T/post_deploy.md; fi
 if [ -s \"$R/resolve_base.md\" ]; then cp \"$R/resolve_base.md\" $T/resolve_base.md; else : > $T/resolve_base.md; fi
 PR_URL=$(cat /tmp/fabro/pr_url 2>/dev/null || echo '')
@@ -254,7 +276,7 @@ if [ -n \"$BASE\" ]; then
   done
 fi
 jq -s . $T/cm.ndjson > $T/cm.json
-jq -rn -f /tmp/fabro/render.jq --slurpfile std $T/standards.json --slurpfile spc $T/spec.json --slurpfile fix $T/fix_result.json --slurpfile cm $T/cm.json --slurpfile cfix $T/ci_fix_result.json --slurpfile ref $T/refute.json --slurpfile rfx $T/refute_fix.json --rawfile pd $T/post_deploy.md --rawfile rb $T/resolve_base.md --slurpfile hyg $T/hygiene.json --slurpfile hrl $T/hygiene_rulings.json --arg rverdict \"$(cat /tmp/fabro/review/refute_verdict 2>/dev/null || true)\" --arg kind \"$K\" --arg head \"$(git rev-parse HEAD 2>/dev/null || echo unknown)\" --arg reason \"$(cat /tmp/fabro/needs_human_reason 2>/dev/null || echo unspecified)\" --arg block \"$(cat /tmp/fabro/merge_block_reason 2>/dev/null || true)\" --arg subject \"$(cat /tmp/fabro/commit_subject.txt 2>/dev/null || true)\" --arg issue \"$(jq -r '.[0].number // empty' /tmp/fabro/linked_issues.json 2>/dev/null || true)\" --arg prurl \"$PR_URL\" --arg delivery \"$(cat /tmp/fabro/delivery 2>/dev/null || true)\" --arg qhead \"${2:-}\"
+jq -rn -f /tmp/fabro/render.jq --slurpfile std $T/standards.json --slurpfile spc $T/spec.json --slurpfile fix $T/fix_result.json --slurpfile cm $T/cm.json --slurpfile cfix $T/ci_fix_result.json --slurpfile ref $T/refute.json --slurpfile rfx $T/refute_fix.json --rawfile pd $T/post_deploy.md --rawfile rb $T/resolve_base.md --slurpfile hyg $T/hygiene.json --slurpfile hrl $T/hygiene_rulings.json --slurpfile resc $T/refute_escalation_checked.json --arg rverdict \"$(cat /tmp/fabro/review/refute_verdict 2>/dev/null || true)\" --arg kind \"$K\" --arg head \"$(git rev-parse HEAD 2>/dev/null || echo unknown)\" --arg reason \"$(cat /tmp/fabro/needs_human_reason 2>/dev/null || echo unspecified)\" --arg block \"$(cat /tmp/fabro/merge_block_reason 2>/dev/null || true)\" --arg subject \"$(cat /tmp/fabro/commit_subject.txt 2>/dev/null || true)\" --arg issue \"$(jq -r '.[0].number // empty' /tmp/fabro/linked_issues.json 2>/dev/null || true)\" --arg prurl \"$PR_URL\" --arg delivery \"$(cat /tmp/fabro/delivery 2>/dev/null || true)\" --arg qhead \"${2:-}\"
 RENDER_SH
 echo '{\"context_updates\":{\"review_merge_outcome\":\"needs_human\",\"merge_mode\":\"'$MM'\"}}'"]
 
