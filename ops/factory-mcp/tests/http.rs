@@ -214,6 +214,12 @@ fn the_right_token_initializes() {
     let response = mcp.initialize();
     assert_eq!(response["result"]["serverInfo"]["name"].as_str(), Some("factory-mcp"));
     assert!(response["result"]["protocolVersion"].is_string());
+    // Claude Code skips tools/list for a server that does not declare `tools`:
+    // it connects and contributes zero tools.
+    assert!(
+        response["result"]["capabilities"]["tools"].is_object(),
+        "initialize must declare capabilities.tools: {response}"
+    );
 }
 
 #[test]
