@@ -1,7 +1,7 @@
 # Refuter escalation: overview and canonical contracts
 
-**Status:** planned 2026-12-08 with the operator, from a study of the Refuter's runs. Not
-built. ADR 0013 gains an amendment in task 07.
+**Status:** planned 2026-12-08 with the operator, from a study of the Refuter's runs.
+Built 2026-12-08, not pushed. ADR 0013 gains an amendment in task 07.
 
 **Read this file first.** Every task in this folder assumes the decisions, facts and
 contracts below. If a task and this file disagree, this file is correct: stop and report the

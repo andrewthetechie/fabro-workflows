@@ -398,3 +398,54 @@ on #92. One run of seven cases catches an unfit model and bounds no miss rate.
 binary change and no image deploy. The read, two weeks after the push, needs at least one
 ruled hit merged by its run, every ruled merge read with no bad clear, and hygiene-held
 `ralph` PRs below 24%.
+
+## Amendment (2026-12-08): A Refuter hold escalates to gpt-6.1-terra
+
+**Status:** accepted (operator, 2026-12-08). This amends nothing above; it adds a stage
+after the Refuter in `ralph` and `ralph-v2`. The original text above is kept as written.
+
+**Why.** From 2026-11-10 to 2026-12-08 the Refuter ran 425 visits with no timeout and one
+invalid result, at about $0.007 a visit; its holds are where it costs. In that window 44
+`ralph` and 7 `ralph-v2` runs ended with the Refuter holding the PR, 33 of the 35 held
+`ralph` PRs were merged by hand later (median 8.5 hours after the run), and only 11 of
+those carried an operator commit. Of nine final-round holds read in full, three were real,
+two real but trivial, and three were literal misreadings: a `grep` criterion marked
+`unverifiable` while the Refuter's own evidence quoted the answering line, a gap the
+evidence called pre-existing on `origin/main`, and two closure annotations judged
+against "differ only by the runner name".
+
+**Decision.** In `ralph` and `ralph-v2`, a Refute round whose gate routes `hold` with
+verdict `fail` and a loop that has not run out goes to `refute_escalate`, a new agent
+stage on **gpt-6.1-terra** (`reasoning_effort: high`), which judges only the held items.
+It may clear a held finding only on a checked ground: `met` (criterion), `wrong` (defect)
+and `pre_existing` (either), each with evidence code can verify, and a real finding is
+upheld however small. When every held item is cleared the hold lifts and the run continues
+exactly as a Refuter pass does; every merge gate still applies. Three holds never
+escalate: a loop that ran out (a human must finish the Tasks), an `invalid` verdict (there
+are no findings to judge), and a round whose hygiene rulings hold a `tampering` ruling
+(that hold is the diff-hygiene gate's, per the 2026-11-23 amendment). There is no
+fallback row for `gpt-6.1-terra`: a failed or timed-out escalation leaves the hold
+standing, which is today's outcome, and both command nodes of the stage exit 0 on every
+path, so a fault can only leave the hold as `refute_gate` wrote it. The shared review-merge
+phase's Refuter (`backlog`, `pr-review`, `dependabot`) is unchanged. The contracts are
+`docs/plans/refuter-escalation/00-overview-and-contracts.md` (D1-D14, C1-C9); the
+prompt and schema are that folder's `assets/`.
+
+**Also.** `ralph-v2`'s `gpt-6-luna` fallback row is now `orfallback:qwen3.8-27b` alone,
+as `ralph`'s is: its first rung was `zai:glm-5.3-flash`, and GLM is the family of both
+hosted reviewers, so a luna outage made the Refuter and the reviewers one family, which
+D6 forbids. Two prompt faults behind the misreadings above are fixed in both ralph
+packages' `refute.md.j2`: the Refuter now runs a read-only search criterion itself
+instead of marking it `unverifiable` for lack of a CI answer, and Method step 5 checks
+every `not_met` and every defect against `origin/main` before it holds. There is no gate
+rule behind the second fix: a gate that dropped findings citing `origin/main` would also
+drop real regressions, whose evidence contrasts the branch with it, so `pre_existing` is
+the checked backstop.
+
+**Consequences.** gpt-6.1-terra is a new hosted cost, and the escalation is on from the
+push: the off path is a revert commit. Its price per visit is measured in the first two
+weeks after the push (task 08's read), inside the $100 hosted budget. A cleared finding
+that shipped a real defect reverts this amendment's escalation (task 08's rule). The
+scheduler keeps the Refuter's own verdicts as they are, so the scorecard's Refuter rows
+stay comparable with their history; the escalations are a separate record and a separate
+scorecard row, with what became of the PRs a full clear lifted.
