@@ -285,3 +285,14 @@ Use unique IDs among the slices. Each ID must differ from the replaced task's ID
 Do not invent queue state if it is unavailable. Derive IDs from the task and slice subjects to reduce collision risk.
 
 A schema failure costs a full retry round. A second failure sends the run to a human. Validate the fields before the artifact-writing step.
+## Budget
+
+The stage has a time limit, and a plan exists only once `submit` has written it: a plan
+that runs out of time writes nothing, and the issue waits for a run that starts over. Where
+this section and a "Done when" line disagree, this section wins.
+
+- About 60 tool calls for the whole plan, inspection included. At 60, stop inspecting and
+  prepare the handoff you have: the disposition you can defend, the `ready` dossier or
+  `split` slices you verified, or the `reason` that carries the rest to `needs_human`.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your
+  next call, with what you have. What you did not get to is not a slice and not a citation.

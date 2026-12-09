@@ -260,3 +260,15 @@ If the index is missing, fall back to `grep`/`rg`.
 
 The index knows calls and imports by name only, so confirm with `grep -rnw NAME` before
 concluding that a symbol is unused.
+
+## Budget
+
+The stage has a time limit, and a Task list exists only once `submit` has written it: a
+plan that runs out of time submits nothing and the run loses the whole visit. Where this
+section and a "Done when" line disagree, this section wins.
+
+- About 60 tool calls for the whole plan, inspection included. At 60, stop inspecting and
+  write the handoff you have: the Tasks you can stand behind, `needs_human` when a decision
+  blocks the rest, `contradiction` when the issue contradicts itself.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your
+  next call, with what you have. What you did not get to is not a Task and not a citation.

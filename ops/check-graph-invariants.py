@@ -858,6 +858,94 @@ STAGE_END_EXEMPT = {
                                       "rebase_gate resets what a lost session leaves, and tier 2 runs",
 }
 
+# Box agent stages deliberately not named by their package's `io-deadline` SPECS: a soft
+# deadline there would not save the stage. Each entry carries its reason and its source, and R20
+# fails a box agent stage that is in neither its SPECS nor this table — a deliberate exclusion
+# costs a line here, not a retro issue (#118; ADR 0019 D3, which puts the exceptions in this file).
+DEADLINE_EXEMPT = {
+    # A cut-off Iteration submits `progress`, which `record` counts as a miss, and two misses
+    # move the Task to a hosted rung — a deadline would demote Tasks, not save them (#96, and
+    # the comment above ralph's hook).
+    ("ralph", "iterate_t1"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                             "two misses move the Task to a hosted rung (#96)",
+    ("ralph", "iterate_t2"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                             "two misses move the Task to a hosted rung (#96)",
+    ("ralph", "iterate_t3"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                             "two misses move the Task to a hosted rung (#96)",
+    ("ralph", "iterate_t4"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                             "two misses move the Task to a hosted rung (#96)",
+    ("ralph-v2", "iterate_t1"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                                "two misses move the Task to a hosted rung (#96)",
+    ("ralph-v2", "iterate_t2"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                                "two misses move the Task to a hosted rung (#96)",
+    ("ralph-v2", "iterate_t3"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                                "two misses move the Task to a hosted rung (#96)",
+    ("ralph-v2", "iterate_t4"): "a cut-off Iteration submits `progress`, a miss in `record`'s accounting; "
+                                "two misses move the Task to a hosted rung (#96)",
+    # The coder family's result is the diff: a cut-off visit still leaves its block, the timeout
+    # costs no miss, and the retry keeps the tree — the iterate accounting above (#118).
+    ("backlog", "coder"): "submits only a block (coder.md.j2); the diff is its result and the retry "
+                          "keeps the tree (#118)",
+    ("backlog", "rework_t1"): "submits only a block (rework.md.j2); the diff is its result and the retry "
+                              "keeps the tree (#118)",
+    # A cut-off leaves the working tree mid-rebase or mid-conflict, which the next command node
+    # reads as a broken tree — the tree is the result, so forcing a submit saves nothing (#118).
+    ("backlog", "resolve_merge"): "a cut-off leaves the tree mid-conflict, which the next command "
+                                  "node reads as a broken tree; the tree is the result (#118)",
+    ("backlog", "review_merge.refute_fix"): "a cut-off leaves the tree mid-fix, which the next command "
+                                            "node reads as a broken tree; the tree is the result (#118)",
+    ("backlog", "review_merge.resolve_base"): "a cut-off leaves the tree mid-conflict, which the next "
+                                              "command node reads as a broken tree; the tree is the "
+                                              "result (#118)",
+    ("pr-review", "rebase_agent_t1"): "a cut-off leaves the tree mid-rebase, which rebase_gate reads "
+                                      "as a broken tree; the tree is the result (#118)",
+    ("pr-review", "review_merge.refute_fix"): "a cut-off leaves the tree mid-fix, which the next command "
+                                              "node reads as a broken tree; the tree is the result (#118)",
+    ("pr-review", "review_merge.resolve_base"): "a cut-off leaves the tree mid-conflict, which the next "
+                                                "command node reads as a broken tree; the tree is "
+                                                "the result (#118)",
+    ("ralph", "resolve_base"): "a cut-off leaves the tree mid-conflict, which the next command node "
+                                "reads as a broken tree; the tree is the result (#118)",
+    ("ralph-v2", "resolve_base"): "a cut-off leaves the tree mid-conflict, which the next command node "
+                                   "reads as a broken tree; the tree is the result (#118)",
+    ("ralph-v2", "resolve_merge"): "a cut-off leaves the tree mid-conflict, which the next command "
+                                    "node reads as a broken tree; the tree is the result (#118)",
+    # 15m with no retry: a deadline needs MIN + 10m inside 15m, leaving a minute-scale budget that
+    # would refuse most visits — the node's own timeout is the bound (#118).
+    ("ralph", "learn"): "15m with max_retries=0; a MIN + 10m margin leaves a minute-scale budget that "
+                         "would refuse most visits, so the timeout is the bound (#118)",
+    ("ralph-v2", "learn"): "15m with max_retries=0; a MIN + 10m margin leaves a minute-scale budget "
+                            "that would refuse most visits, so the timeout is the bound (#118)",
+    # A leased-box package whose stages run 15–40m: a lost visit fails the run closed and the
+    # scheduler's sharpen queue re-leases the issue, and `preserve` refuses a partial rewrite by
+    # contract — a forced submit saves no visit (#118; invariants-sharpen.md, D22's miss rule).
+    ("issue-sharpen", "comprehend"): "a lost visit fails the run closed and the sharpen queue "
+                                     "re-leases the issue; a forced submit saves no visit (#118)",
+    ("issue-sharpen", "draft"): "a lost visit fails the run closed and the sharpen queue re-leases "
+                                 "the issue; a forced submit saves no visit (#118)",
+    ("issue-sharpen", "preserve"): "refuses a partial rewrite by contract, so a forced submit is "
+                                    "refused anyway (#118; invariants-sharpen.md, D22)",
+    ("issue-sharpen", "recheck"): "a lost visit fails the run closed and the sharpen queue "
+                                   "re-leases the issue; a forced submit saves no visit (#118)",
+    ("issue-sharpen", "verify"): "a lost visit fails the run closed and the sharpen queue "
+                                  "re-leases the issue; a forced submit saves no visit (#118)",
+    # A background-lane package (ADR 0031): its run fills a coder loop's gap, only a succeeded
+    # run's outcome is consumed, and a lost visit costs the gap, not the issue — the lane fires
+    # the next package in the next gap (#118).
+    ("issue-precheck", "check"): "only a succeeded run's outcome is consumed; a lost visit costs "
+                                 "the gap, not the issue (#118; ADR 0031)",
+    ("context-pack", "gather"): "only a succeeded run's outcome is consumed; a lost visit costs "
+                                 "the gap, not the issue (#118; ADR 0031)",
+    ("box-noop", "work"): "only a succeeded run's outcome is consumed; a lost visit costs the gap, "
+                           "not the issue (#118; ADR 0031)",
+    ("precheck-calibration", "check"): "only a succeeded run's outcome is consumed; a lost visit "
+                                       "costs the gap, not the issue (#118; ADR 0031)",
+    ("flaky-investigation", "investigate"): "only a succeeded run's outcome is consumed; a lost "
+                                            "visit costs the gap, not the issue (#118; ADR 0031)",
+    ("repo-orientation", "map"): "only a succeeded run's outcome is consumed; a lost visit costs "
+                                  "the gap, not the issue (#118; ADR 0031)",
+}
+
 
 def must_submit(package: str, manifest: dict | None, import_ids: dict[str, str]) -> list[str]:
     """The box stages of `package` that `stage-end` runs again without a result, sorted by id."""
@@ -935,39 +1023,49 @@ def r20_soft_deadline(package: str, hooks: list[dict], root: Graph, manifest: di
     hosted stage may not be listed: no box is serving it, so the deadline is for a reason that
     does not apply. `MIN + 10` minutes must fit inside the node's `timeout`, so the refusal
     arrives while the node can still finish, and `RERUN_MIN` is at most `MIN` because a `stage-end`
-    re-run follows a session that already spent its time. A package with no such hook passes.
+    re-run follows a session that already spent its time. A package with no hook passes the
+    hook-shape checks, but not the coverage rule: every box agent stage of the root graph must
+    be named by its package's one hook or present in `DEADLINE_EXEMPT` with its reason and
+    source, and R20 fails a stage in neither place (#118).
     """
     have = [h for h in hooks if re.search(r"fabro-io\s+deadline", h.get("script") or "")]
-    if not have:
-        return []
     out: list[tuple] = []
-    for extra in have[1:]:
-        out.append(("R20", extra.get("id") or "hook", "is a second `fabro-io deadline` hook; a package has one"))
-    hook = have[0]
-    hid = hook.get("id") or "hook"
-    for key, want in (("event", "pre_tool_use"), ("blocking", True), ("sandbox", True), ("timeout", "5s")):
-        if hook.get(key) != want:
-            out.append(("R20", hid, f"has {key}={hook.get(key)!r}, not {want!r}"))
-    match = DEADLINE_SCRIPT.fullmatch((hook.get("script") or "").strip())
-    if match is None:
-        out.append(("R20", hid, "script is not `fabro-io deadline SPECS; [ $? -eq 2 ] && exit 2; exit 0`"))
-        return out
     specs: list[tuple[str, int, int]] = []
-    for arg in match.group(1).split(" "):
-        spec = DEADLINE_SPEC.fullmatch(arg)
-        if spec is None:
-            out.append(("R20", hid, f"SPEC {arg!r} is not NODE=MIN or NODE=MIN/RERUN_MIN in positive minutes"))
-            continue
-        minutes = int(spec.group(2))
-        specs.append((spec.group(1), minutes, int(spec.group(3) or minutes)))
-    nodes = [node for node, _, _ in specs]
-    if len(set(nodes)) != len(nodes):
-        out.append(("R20", hid, "names a node more than once"))
-    if nodes != sorted(nodes):
-        out.append(("R20", hid, "SPECS are not sorted by node id"))
-    if hook.get("matcher") != "^(" + "|".join(sorted(nodes)) + ")$":
-        out.append(("R20", hid, f"matcher is not exactly the SPEC nodes: {'^(' + '|'.join(sorted(nodes)) + ')$'}"))
+    if have:
+        for extra in have[1:]:
+            out.append(("R20", extra.get("id") or "hook", "is a second `fabro-io deadline` hook; a package has one"))
+        hook = have[0]
+        hid = hook.get("id") or "hook"
+        for key, want in (("event", "pre_tool_use"), ("blocking", True), ("sandbox", True), ("timeout", "5s")):
+            if hook.get(key) != want:
+                out.append(("R20", hid, f"has {key}={hook.get(key)!r}, not {want!r}"))
+        match = DEADLINE_SCRIPT.fullmatch((hook.get("script") or "").strip())
+        if match is None:
+            out.append(("R20", hid, "script is not `fabro-io deadline SPECS; [ $? -eq 2 ] && exit 2; exit 0`"))
+        else:
+            for arg in match.group(1).split(" "):
+                spec = DEADLINE_SPEC.fullmatch(arg)
+                if spec is None:
+                    out.append(("R20", hid, f"SPEC {arg!r} is not NODE=MIN or NODE=MIN/RERUN_MIN in positive minutes"))
+                    continue
+                minutes = int(spec.group(2))
+                specs.append((spec.group(1), minutes, int(spec.group(3) or minutes)))
+            nodes = [node for node, _, _ in specs]
+            if len(set(nodes)) != len(nodes):
+                out.append(("R20", hid, "names a node more than once"))
+            if nodes != sorted(nodes):
+                out.append(("R20", hid, "SPECS are not sorted by node id"))
+            if hook.get("matcher") != "^(" + "|".join(sorted(nodes)) + ")$":
+                out.append(("R20", hid, f"matcher is not exactly the SPEC nodes: {'^(' + '|'.join(sorted(nodes)) + ')$'}"))
     boxes = manifest_boxes(package, manifest, import_ids)
+    covered = {node for node, _, _ in specs}
+    for nid, attrs in sorted(root.nodes.items()):
+        if not is_agent_stage(attrs) or boxes.get(nid) is not True or nid in covered:
+            continue
+        if (package, nid) in DEADLINE_EXEMPT:
+            continue
+        out.append(("R20", nid, "is a box agent stage named by no `io-deadline` SPEC and no "
+                                 "exception-table entry; guard it or record the decision (#118)"))
     for node, minutes, rerun in specs:
         attrs = root.nodes.get(node)
         if attrs is None or not is_agent_stage(attrs):

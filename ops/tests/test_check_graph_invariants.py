@@ -516,6 +516,15 @@ class LeasedBoxPackages(unittest.TestCase):
              'blocking = true\nsandbox = true\ntimeout = "30s"\n'
              'script = "fabro-io box-guard; [ $? -eq 2 ] && exit 2; exit 0"\n')
 
+    def setUp(self) -> None:
+        # `work` is a box agent stage, so R20's coverage rule wants a SPECS entry or an
+        # exception; the fixture has no deadline hook, so the exception stands in for one.
+        self._exempt = ("leased", "work")
+        cgi.DEADLINE_EXEMPT[self._exempt] = "fixture"
+
+    def tearDown(self) -> None:
+        cgi.DEADLINE_EXEMPT.pop(self._exempt, None)
+
     def root(self, tmp: str, *, stylesheet: str | None = None, hooks: str | None = None,
              fallbacks: bool = False, run_branch: str | None = "enabled = false",
              box_write: bool = True, node_class: str | None = "sharpen", box: object = True) -> Path:
@@ -626,7 +635,8 @@ class LeasedBoxPackages(unittest.TestCase):
 
 class SoftDeadline(unittest.TestCase):
     """R20: the `fabro-io deadline` hook (#97) is exact, names only box agent stages of the root
-    graph, and fits MIN + 10 minutes inside each node's timeout."""
+    graph, fits MIN + 10 minutes inside each node's timeout, and covers every box agent stage:
+    one that is in neither the SPECS nor `DEADLINE_EXEMPT` fails the package (#118)."""
 
     STYLESHEET = ("*        { model: glm-5.3; }\n"
                   ".box     { model: {{ inputs.coder_pool | default('coders-a') }}; }")
@@ -634,6 +644,16 @@ class SoftDeadline(unittest.TestCase):
     HOOK = {"id": "io-deadline", "event": "pre_tool_use", "matcher": "^(other|review)$", "blocking": True,
             "sandbox": True, "timeout": "5s",
             "script": "fabro-io deadline other=30 review=30/15" + WRAP}
+
+    def setUp(self) -> None:
+        # The fixture's two box stages are out of the deadline by decision, like the real
+        # exceptions: the class tests the hook's shape, the new tests below test coverage.
+        self._exempt = {("dl", "review"): "fixture", ("dl", "other"): "fixture"}
+        cgi.DEADLINE_EXEMPT.update(self._exempt)
+
+    def tearDown(self) -> None:
+        for key in self._exempt:
+            cgi.DEADLINE_EXEMPT.pop(key, None)
 
     def root(self, tmp: str, hooks: list[dict] | None = None, *, review_timeout: str | None = "45m",
              review_box: object = True, with_manifest: bool = True) -> Path:
@@ -672,8 +692,24 @@ class SoftDeadline(unittest.TestCase):
     def hook(self, **changes) -> dict:
         return {**self.HOOK, **changes}
 
-    def test_a_package_with_no_deadline_hook_passes(self):
+    def test_a_package_with_no_deadline_hook_fails_every_uncovered_box_stage(self):
+        for key in (("dl", "review"), ("dl", "other")):
+            cgi.DEADLINE_EXEMPT.pop(key)
+        self.assertEqual(self.r20(None), [("R20", "other"), ("R20", "review")])
+
+    def test_a_package_with_no_hook_passes_when_every_box_stage_is_exempt(self):
         self.assertEqual(self.found(None), [])
+
+    def test_a_box_stage_in_neither_the_specs_nor_the_exception_table_is_reported(self):
+        hook = self.hook(matcher="^(other)$", script=f"fabro-io deadline other=30{self.WRAP}")
+        cgi.DEADLINE_EXEMPT.pop(("dl", "review"))
+        self.assertEqual(self.r20([hook]), [("R20", "review")])
+
+    def test_the_exception_table_entry_names_a_node_the_graph_does_not_have(self):
+        # An exception for a stage the package does not run is harmless: coverage only walks
+        # the graph's own agent stages, so the stale entry is ignored.
+        cgi.DEADLINE_EXEMPT[("dl", "ghost")] = "fixture"
+        self.assertEqual(self.found([self.HOOK]), [])
 
     def test_the_exact_hook_passes_every_rule(self):
         self.assertEqual(self.found([self.HOOK]), [])

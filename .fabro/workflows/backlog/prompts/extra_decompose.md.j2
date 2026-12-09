@@ -308,3 +308,14 @@ Do not add metadata fields for internal ledgers or dependencies. Put required de
 Do not write that file yourself or print the JSON in chat.
 If validation fails, correct the reported problems and call `submit` again.
 Finish only when `submit` confirms its successful write. Then stop.
+## Budget
+
+The stage has a time limit, and follow-ups exist only once `submit` has written them: a
+decomposition that runs out of time writes nothing, and the findings it was shaping are
+lost with the visit. Where this section and a "Done when" line disagree, this section wins.
+
+- About 60 tool calls for the whole decomposition. At 60, stop shaping and call `submit`
+  with the follow-ups you have, most severe first. An empty list is a valid result only
+  when the received findings genuinely need no follow-up.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your
+  next call, with what you have. What you did not get to is not a follow-up.

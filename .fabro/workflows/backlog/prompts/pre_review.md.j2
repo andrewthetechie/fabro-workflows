@@ -129,3 +129,16 @@ next node reads that refusal as a failed stage and reverts your edits.
 - `changes`: every file you edited with one sentence on why, or `[]` when you changed nothing.
 
 After `submit` writes your result, stop. Do not print the JSON in chat.
+
+## Budget
+
+The stage has a time limit, and a pre-review exists only once `submit` has written it: a
+review that runs out of time reports nothing, and this node has no retry — the branch loses
+its pre-review with the visit. Where this section and a "Done when" line disagree, this
+section wins.
+
+- About 60 tool calls for the whole review. At 60, stop checking and call `submit` with
+  what you have: the criteria you verified first, then `changes`, then the `summary`.
+- A tool call refused with *Time is up* means the stage's time is spent: make `submit` your
+  next call, with what you have. A criterion you did not check is `unverifiable`, not
+  `met`; what you did not get to is not a finding.

@@ -220,6 +220,27 @@ sandbox = true
 timeout = "30s"
 script = "fabro-io stage-end extra_decompose plan pre_review review_merge.refute_fix; exit 0"
 
+# io-deadline (#118, R20): a soft deadline for the box stages that review or plan. After MIN
+# minutes of the attempt (`started` in stage.json, which io-stage rewrites on every attempt),
+# every tool but `submit` and `inputs` is refused with a reason that says to submit now, so a
+# session that reasons past its `## Budget` still writes a result before the node's timeout
+# kills it. A `stage-end` re-run (#93) gets RERUN_MIN instead: it is recovering a lost result,
+# not starting a review. Each MIN is 45m, at least 10m under each node's 60m timeout, and the
+# 45/20 ratio mirrors ralph's `plan`. `pre_review` has max_retries=0: a wall-clock kill there
+# loses the whole branch pre-review with no second attempt, which is the stage the deadline
+# is for (#72 measured 16 timeout:pre_review losses). An image without `fabro-io deadline`
+# exits 64 with nothing on stdout, so the wrapper turns it into 0 and the hook does nothing.
+# `coder` and `rework_t1` stay out, with `resolve_merge` and the review-merge mergers: they
+# are DEADLINE_EXEMPT's entries in ops/check-graph-invariants.py, each with its reason.
+[[run.hooks]]
+id = "io-deadline"
+event = "pre_tool_use"
+matcher = "^(extra_decompose|plan|pre_review)$"
+blocking = true
+sandbox = true
+timeout = "5s"
+script = "fabro-io deadline extra_decompose=45/20 plan=45/20 pre_review=45/20; [ $? -eq 2 ] && exit 2; exit 0"
+
 # box-claim (more-local-inference C3, C4): before every agent stage, give the box back to
 # this run. It cancels the background run the scheduler put on the box, then waits for
 # strix-infer to report the box idle, on two consecutive reads. blocking = true, because a
