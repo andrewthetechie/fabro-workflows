@@ -2785,6 +2785,71 @@
           },
           "box": false
         },
+        "refute_escalate": {
+          "live": true,
+          "prompt": ".fabro/workflows/ralph-v2/prompts/refute_escalate.md.j2",
+          "inputs": [
+            {
+              "name": "held",
+              "path": "/tmp/fabro/review/refute_held.json",
+              "required": true,
+              "about": "the Refuter's held criteria and defects, each with its id"
+            },
+            {
+              "name": "issues",
+              "path": "/tmp/fabro/review/refute_issues.json",
+              "required": true,
+              "about": "the issues this PR closes, each with number, title and body; may be []"
+            },
+            {
+              "name": "diff",
+              "path": "/tmp/fabro/review/refute_diff.patch",
+              "required": true,
+              "about": "the diff of the PR against its base, smallest files first, cut off at about 300 KB"
+            },
+            {
+              "name": "omitted",
+              "path": "/tmp/fabro/review/refute_omitted.txt",
+              "required": true,
+              "about": "the changed files that did not fit in the diff, one per line with their changed-line count; may be empty"
+            },
+            {
+              "name": "validation",
+              "path": "/tmp/fabro/review/refute_validation.md",
+              "required": true,
+              "about": "which validation passed on this exact tree, the text of .fabro/ci.sh, and under ## Criterion checks the exit status and output of each command the plan named for a criterion ci.sh does not prove; says so when no validation is recorded"
+            }
+          ],
+          "sealed": [
+            "/tmp/fabro/progress.md",
+            "/tmp/fabro/iteration.json",
+            "/tmp/fabro/tasks.json",
+            "/tmp/fabro/current_task.json",
+            "/tmp/fabro/task-context.md",
+            "/tmp/fabro/task-code.md",
+            "/tmp/fabro/task_list.json",
+            "/tmp/fabro/feedback/",
+            "/tmp/fabro/local_review/",
+            "/tmp/fabro/review/hygiene_rulings.json",
+            "/tmp/fabro/task_review/",
+            "/tmp/fabro/task_plans/",
+            "/tmp/fabro/task_plan.json",
+            "/tmp/fabro/review/standards.json",
+            "/tmp/fabro/review/spec.json",
+            "/tmp/fabro/review/refute.json",
+            "/tmp/fabro/review/refute_verdict",
+            "/tmp/fabro/review/refute_reason.txt",
+            "/tmp/fabro/review/refute_survivors.json",
+            "/tmp/fabro/review/refute_dropped.json",
+            "/tmp/fabro/review/refute_history.md"
+          ],
+          "also": [],
+          "output": {
+            "path": "/tmp/fabro/review/refute_escalation.json",
+            "schema": "refute_escalation"
+          },
+          "box": false
+        },
         "standards": {
           "live": true,
           "prompt": ".fabro/workflows/ralph-v2/prompts/standards.md.j2",

@@ -1737,7 +1737,7 @@ R10_V2_COPIES: list[tuple[str, tuple[tuple[str, str], ...]]] = [
     (node, ()) for node in (
         "claim", "plan_gate", "plan_review_prep", "plan_review_gate", "excerpts",
         "task_block_gate", "autofix", "check", "resolve_merge_gate",
-        "refute_prep", "review_gate", "local_review_prep",
+        "refute_prep", "refute_escalate_prep", "refute_escalate_gate", "review_gate", "local_review_prep",
         "local_review_gate", "final_merge", "final_check", "criterion_checks", "hygiene",
         "file_remainder", "pr_handoff", "merge_prep", "deliver", "merge_gate",
         "watch_checks", "merge", "remerge_base", "resolve_base_gate", "ci_task",
@@ -1770,8 +1770,8 @@ R10_V2_OWN: set[str] = {"pick", "record"}
 # Prompt rows: the agent nodes whose prompt file must be ralph's, byte for byte. Two node
 # ids share `standards.md.j2` and two share `spec.md.j2`.
 R10_V2_PROMPTS: list[str] = [
-    "plan", "plan_review", "standards", "spec", "refute", "resolve_base", "resolve_merge",
-    "learn", "local_standards", "local_spec",
+    "plan", "plan_review", "standards", "spec", "refute", "refute_escalate", "resolve_base",
+    "resolve_merge", "learn", "local_standards", "local_spec",
 ]
 
 

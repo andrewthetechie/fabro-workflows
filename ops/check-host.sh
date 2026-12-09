@@ -49,7 +49,10 @@ declare -A BASELINE=(
     # review loop (task 08: task_review_prep, task_refute, task_review, their two check nodes,
     # their two hosted fallbacks and task_review_gate) and the issue-level order (task 09: the
     # reviews first, the Refuter last, one combined fix), 68 nodes and 176 edges.
-    [ralph-v2]="68 nodes, 176 edges"
+    # 2026-12-08 (refuter-escalation 04): the hold's escalation, R10 copies of ralph's
+    # refute_escalate_prep, refute_escalate and refute_escalate_gate (+3 nodes), with
+    # refute_gate's hold edge split in two (+1) and the three nodes' five edges: 71 and 182.
+    [ralph-v2]="71 nodes, 182 edges"
     # The background lane's box-only package (more-local-inference task 04).
     [box-noop]="4 nodes, 3 edges"
     # The issue precheck (more-local-inference task 07): start, exit, claim, stop, prep,

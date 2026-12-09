@@ -2505,10 +2505,24 @@ C7_EDGES = {
         "refute_gate outcome=succeeded"),
     "refute_gate": (
         "open_pr context.refute_route=hold && context.loop_exhausted=true\n"
-        "review_gate context.refute_route=hold && context.loop_exhausted=false\n"
+        "refute_escalate_prep context.refute_route=hold && context.loop_exhausted=false && "
+        "context.refute_verdict=fail\n"
+        "review_gate context.refute_route=hold && context.loop_exhausted=false && "
+        "context.refute_verdict=invalid\n"
         "review_gate context.refute_route=pass\n"
         "review_gate context.refute_route=tasks\n"
         "stop_reason"),
+    # The Refuter hold's escalation (refuter-escalation C1, C7): a fail hold that did not run
+    # out goes to the judge, and whatever it rules the round ends at review_gate, as a hold
+    # always did; nothing in it reaches stop_reason or a mark.
+    "refute_escalate_prep": (
+        "refute_escalate outcome=succeeded && context.refute_escalate=true\n"
+        "review_gate"),
+    "refute_escalate": (
+        "refute_escalate_gate\n"
+        "refute_escalate_gate outcome=succeeded"),
+    "refute_escalate_gate": (
+        "review_gate"),
     "review_gate": (
         "open_pr context.review_route=pass\n"
         "pick context.review_route=tasks\n"
@@ -2525,7 +2539,9 @@ def out_edges(e: str, node: str) -> str:
 def test_the_issue_level_order_edges(ck):
     """E14: standards and spec before the Refuter, in every round, and the Refuter's gate
     hands that round's findings to `review_gate` rather than back to `review_prep`. C7's block
-    is compared edge for edge, and `refute_gate -> review_prep` is gone."""
+    is compared edge for edge, and `refute_gate -> review_prep` is gone. Since the Refuter
+    escalation (refuter-escalation 04) a fail hold that did not run out goes first to
+    `refute_escalate_prep`, the judge and its gate, and reaches `review_gate` from there."""
     e = edges(RAPH2)
     ck("the graph has edges to check", "true", str(bool(e)).lower())
     for node, block in C7_EDGES.items():
@@ -2650,7 +2666,8 @@ class IssueRound:
         write(T / "base_ref", "main\n")
         (T / "review").mkdir()
         self.nodes = {n: stage(ck, n, T, graph=RAPH2, label=n + " (ralph-v2)")
-                      for n in ("review_prep", "refute_prep", "refute_gate", "review_gate")}
+                      for n in ("review_prep", "refute_prep", "refute_gate", "refute_escalate_prep",
+                                "refute_escalate_gate", "review_gate")}
 
     def run(self, node):
         r = sh(self.nodes[node], cwd=self.repo)
@@ -2698,12 +2715,26 @@ class IssueRound:
         set_visit(self.T / "review/refute.json",
                   jq(".visit", file=self.T / ".io/stage.json"))
 
-    def fixtures(self, verdict, *errors):
-        """The round's three agent stages as fixtures: the Refuter's verdict, and a review
-        `error` on each axis named."""
+    def escalation(self, *clear_ids):
+        """The escalation judge's result at the visit the server stamped for its stage (it
+        runs after `refute_escalate_prep`, so the held ids are in refute_held.json): `clear`
+        with ground `met` and evidence `src/a.txt:1` for each id named, `uphold` for the rest."""
+        ids = [i for i in jq('.criteria[].id, .defects[].id', file=self.T / "review/refute_held.json").split("\n") if i]
+        mkreadok(self.T, "e" + cat(self.T / "refute_visits"))
+        rulings = [{"id": i, "ruling": "clear", "ground": "met", "evidence": "src/a.txt:1"}
+                   if i in clear_ids else {"id": i, "ruling": "uphold", "ground": "none", "evidence": "it stands"}
+                   for i in ids]
+        write(self.T / "review/refute_escalation.json", json.dumps({
+            "summary": "judged each held item", "rulings": rulings,
+            "_io": {"visit": jq(".visit", file=self.T / ".io/stage.json")}}) + "\n")
+
+    def fixtures(self, verdict, *errors, clear=()):
+        """The round's agent stages as fixtures: the Refuter's verdict, a review `error` on
+        each axis named, and the escalation judge, clearing the held ids in `clear`."""
         return {"standards": lambda: self.review("standards", "standards" in errors),
                 "spec": lambda: self.review("spec", "spec" in errors),
-                "refute": lambda: self.refuter(verdict)}
+                "refute": lambda: self.refuter(verdict),
+                "refute_escalate": lambda: self.escalation(*clear)}
 
     def start(self, visits):
         """What a run brings to its Refute round `visits`: the rounds already spent, and no
@@ -2715,6 +2746,10 @@ class IssueRound:
 
 # The order E14's edges give a round: the hosted reviews, then the Refuter, then both gates.
 THE_ROUND = "review_prep,standards,spec,refute_prep,refute,refute_gate,review_gate"
+# The same round when the Refuter's gate holds with findings and rounds left (refuter-
+# escalation C1): the escalation's three nodes come between the gate and review_gate.
+THE_HELD_ROUND = ("review_prep,standards,spec,refute_prep,refute,refute_gate,"
+                  "refute_escalate_prep,refute_escalate,refute_escalate_gate,review_gate")
 
 
 def test_the_issue_level_round_in_order(ck, tmp_path):
@@ -2780,13 +2815,21 @@ def test_the_issue_level_round_in_order(ck, tmp_path):
     ck("the extra pass cleared: nothing left to fix", "no_changes_needed",
        jq(".outcome", file=T / "review/fix_result.json"))
 
-    # 4. A Refuter hold with the rounds spent: no Task, and `review_gate` opens the PR.
+    # 4. A Refuter hold with the rounds spent: the escalation judges it and upholds
+    #    everything, so no Task, and `review_gate` opens the PR as before.
     write(T / "tasks.json", "[]\n")
     R.start(3)
     order, pub = R.walk("local_review_gate", R.fixtures("fail", "standards"))
-    ck("a Refuter hold: the whole round, and the PR opens", THE_ROUND + ",open_pr",
-       ",".join(order))
+    ck("a Refuter hold: the whole round, the escalation, and the PR opens",
+       THE_HELD_ROUND + ",open_pr", ",".join(order))
     gate, out = pub["refute_gate"], pub["review_gate"]
+    eprep, egate = pub["refute_escalate_prep"], pub["refute_escalate_gate"]
+    ck("a Refuter hold escalates: the prep escalates the one held criterion", "true|c1",
+       str(eprep["refute_escalate"]).lower() + "|" + jq('.criteria + .defects | map(.id) | join(",")', file=T / "review/refute_held.json"))
+    ck("a Refuter hold escalates: nothing cleared is upheld, and the hold stands", "upheld|0|1|hold",
+       "|".join(str(egate[k]) for k in ("refute_escalation", "refute_escalation_cleared", "refute_escalation_upheld", "refute_route")))
+    ck("a Refuter hold escalates: verdict and route file are as the Refuter left them", "fail|hold",
+       cat(T / "review/refute_verdict") + "|" + cat(T / "refute_route"))
     ck("a Refuter hold is the route", "hold", gate["refute_route"])
     ck("a hold with the rounds spent makes no Task", "0",
        jq("length", file=T / "tasks.json", raw=False))
@@ -2796,6 +2839,43 @@ def test_the_issue_level_round_in_order(ck, tmp_path):
     ck("each of its not_fixed entries says the Refuter held it", "2",
        count("the Refuter held the merge, so review findings did not become Tasks",
              file=T / "review/fix_result.json"))
+
+    # 5. A held round-3 PR that the escalation clears: the round ends as a Refuter pass
+    #    does. With a review error, that is the extra pass; without one, the PR opens.
+    write(T / "tasks.json", "[]\n")
+    R.start(3)
+    order, pub = R.walk("local_review_gate", R.fixtures("fail", "spec", clear=("c1",)))
+    ck("a cleared hold: the same round, and back to pick for the extra pass",
+       THE_HELD_ROUND + ",pick", ",".join(order))
+    gate, egate, out = pub["refute_gate"], pub["refute_escalate_gate"], pub["review_gate"]
+    ck("a cleared hold: the Refuter held, the judge cleared", "hold|cleared|1|0",
+       "|".join((gate["refute_route"], egate["refute_escalation"], str(egate["refute_escalation_cleared"]), str(egate["refute_escalation_upheld"]))))
+    ck("a cleared hold: the verdict file, the reason and the route are a Refuter pass",
+       "pass|absent|pass",
+       "|".join((cat(T / "review/refute_verdict"), present(T / "review/refute_reason.txt"), cat(T / "refute_route"))))
+    ck("a cleared hold: review_gate routes the review error as a pass does", "tasks", out["review_route"])
+    ck("a cleared hold: the Task id is the extra pass's", "rvxp1", jq('map(.id) | join(",")', file=T / "tasks.json"))
+    ck("a cleared hold: the extra pass is pending", "pending", cat(T / "review_extra"))
+    write(T / "tasks.json", "[]\n")
+    R.start(3)
+    order, pub = R.walk("local_review_gate", R.fixtures("fail", clear=("c1",)))
+    ck("a cleared hold, clean reviews: the PR opens",
+       THE_HELD_ROUND + ",open_pr", ",".join(order))
+    ck("a cleared hold, clean reviews: review_gate routes pass", "pass", pub["review_gate"]["review_route"])
+    ck("a cleared hold, clean reviews: open_pr finds refute_verdict pass and the route pass",
+       "pass|pass|cleared", "|".join((cat(T / "review/refute_verdict"), cat(T / "refute_route"), pub["refute_escalate_gate"]["refute_escalation"])))
+
+    # 6. An exhausted run never reaches the escalation: the hold is a human's whatever is ruled.
+    write(T / "tasks.json", "[]\n")
+    R.start(3)
+    write(T / "loop_exhausted", "true\n")
+    order, pub = R.walk("local_review_gate", R.fixtures("fail", "standards", clear=("c1",)))
+    ck("an exhausted run: no hosted reviewer, the Refuter, its gate, and the PR",
+       "review_prep,refute_prep,refute,refute_gate,open_pr", ",".join(order))
+    ck("an exhausted run: held whatever the verdict", "hold|true",
+       pub["refute_gate"]["refute_route"] + "|" + str(pub["refute_gate"]["loop_exhausted"]).lower())
+    ck("an exhausted run: never escalates", "false", str(any(n.startswith("refute_escalate") for n in order)).lower())
+    ck("an exhausted run: the Refuter's verdict file stands as the Refuter wrote it", "fail", cat(T / "review/refute_verdict"))
 
 
 def test_an_exhausted_run_opens_its_pr_with_every_block_reason(ck, tmp_path):

@@ -889,7 +889,11 @@ class Counts(unittest.TestCase):
             # fifteen edges, +19. Task 09 moves the issue-level round's edges -- the reviews
             # before the Refuter, and `review_prep`'s split into three instead of two: +1 edge,
             # 68 nodes and 176 edges (`fabro validate` confirms).
-            "ralph-v2": (68, 176),
+            # 2026-12-08 (refuter-escalation 04): the hold's escalation, R10 copies of ralph's
+            # refute_escalate_prep, refute_escalate and refute_escalate_gate (+3 nodes);
+            # refute_gate's hold edge splits in two (+1) and the three nodes carry five edges:
+            # 71 nodes and 182 edges.
+            "ralph-v2": (71, 182),
         })
 
 
