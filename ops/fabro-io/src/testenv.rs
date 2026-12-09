@@ -77,9 +77,18 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How often a caller waiting for [`EnvLock`] retries. A held lock lasts seconds to minutes
 /// (a preparation or a test run), so a tenth of a second adds no noticeable delay.
 const LOCK_POLL: Duration = Duration::from_millis(100);
+/// How long a caller waits for [`EnvLock`] before it is told the environment is busy.
+///
+/// The wait was the call's whole budget, which reaches the model as nothing at all: the MCP
+/// `tool_timeout` answers first, so a call queued behind another call's preparation looks
+/// like a hang and gets repeated. Run `01M9BSRK84B12EJ3KDRV6Q48MX`'s `iterate_t1@1` called
+/// `task_check` five times that way and lost 55 of its 120 minutes (#111). The holder is
+/// always another call in the same sandbox, and those are bounded by the same 600 s, so a
+/// minute is enough to outlast a cached preparation and short enough to answer.
+pub const LOCK_WAIT: Duration = Duration::from_secs(60);
 /// How long to wait for a step's output reader once the step has exited. A step that starts
 /// a daemon holding the pipe must not block the caller forever, so the reader is then detached.
-const DRAIN_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// A parsed, validated `.fabro/test.toml` (C1, ADR 0025 C3).
 #[derive(Clone, Debug)]
@@ -777,15 +786,16 @@ impl EnvLock {
     ///
     /// # Errors
     ///
-    /// Returns [`LOCK_TIMEOUT`] when the deadline passes first, or the
+    /// Returns [`lock_timeout`]'s sentence when the deadline passes first, or the
     /// [`EnvLock::try_acquire`] error.
     pub fn acquire(deadline: Instant) -> Result<EnvLock, String> {
+        let start = Instant::now();
         loop {
             if let Some(lock) = EnvLock::try_acquire()? {
                 return Ok(lock);
             }
             if Instant::now() >= deadline {
-                return Err(LOCK_TIMEOUT.to_string());
+                return Err(lock_timeout(start.elapsed()));
             }
             std::thread::sleep(LOCK_POLL);
         }
@@ -797,21 +807,35 @@ impl EnvLock {
     ///
     /// As [`EnvLock::acquire`].
     pub async fn acquire_async(deadline: Instant) -> Result<EnvLock, String> {
+        let start = Instant::now();
         loop {
             if let Some(lock) = EnvLock::try_acquire()? {
                 return Ok(lock);
             }
             if Instant::now() >= deadline {
-                return Err(LOCK_TIMEOUT.to_string());
+                return Err(lock_timeout(start.elapsed()));
             }
             tokio::time::sleep(LOCK_POLL).await;
         }
     }
 }
 
-/// What a caller is told when another call held the Test environment for its whole budget.
-pub const LOCK_TIMEOUT: &str = "another run_tests, fabro-test, baseline_check or fabro-io test-env call \
-     held the Test environment for this call's whole time budget; try again when it has finished";
+/// The last instant a caller may spend waiting for the lock: [`LOCK_WAIT`] after `start`, and
+/// never later than its own `deadline`.
+#[must_use]
+pub fn lock_by(start: Instant, deadline: Instant) -> Instant {
+    deadline.min(start + LOCK_WAIT)
+}
+
+/// What a caller is told when another call held the Test environment past its wait.
+pub fn lock_timeout(waited: Duration) -> String {
+    format!(
+        "another run_tests, fabro-test, baseline_check or fabro-io test-env call held the Test \
+         environment for {}s and has not finished; it is still running in this sandbox, so try \
+         again shortly rather than repeating this call",
+        waited.as_secs()
+    )
+}
 
 /// The fingerprint recorded in the stamp, or `None` when there is no stamp (C3).
 pub fn stamp_fingerprint() -> Option<String> {
@@ -881,9 +905,10 @@ pub fn run_cli(args: &[String]) -> ExitCode {
     if check {
         return check_declaration(&root, &env);
     }
-    // Wait at most one preparation budget for an agent's call to finish, then prepare
-    // within a budget of its own.
-    let _lock = match EnvLock::acquire(Instant::now() + Duration::from_secs(env.prepare.timeout)) {
+    // Wait a minute for an agent's call to finish — not a whole preparation budget, which a
+    // second caller cannot tell apart from a hang — then prepare within a budget of its own.
+    let deadline = lock_by(Instant::now(), Instant::now() + Duration::from_secs(env.prepare.timeout));
+    let _lock = match EnvLock::acquire(deadline) {
         Ok(lock) => lock,
         Err(message) => {
             eprintln!("test-env: {message}");

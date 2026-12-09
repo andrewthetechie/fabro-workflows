@@ -212,6 +212,21 @@ fn baseline_check_runs_on_the_base_and_never_touches_the_checkout() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "returned after the timeout");
     assert!(out.starts_with("exit=timed out after 1s"), "{out}");
 
+    // A child the command leaves behind does not hold the call: the exit status ends the
+    // wait, not the pipe's end-of-file. Reading to end-of-file held a `task_check` item to
+    // its whole timeout and reported `exit 124` with no output (#111).
+    let started = std::time::Instant::now();
+    let out = rt
+        .block_on(gitsafe::baseline_check(&io, &dir, &base, "echo before; (sleep 30 &); echo after", 20))
+        .unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "a surviving child held the call for {:?}",
+        started.elapsed()
+    );
+    assert!(out.starts_with("exit=0\n"), "the exit status, not the survivor's: {out}");
+    assert!(out.contains("before") && out.contains("after"), "the output still arrives: {out}");
+
     // The worktree is reused for the same base and rebuilt for another one.
     let wt = io.join("base-tree");
     assert!(wt.exists());

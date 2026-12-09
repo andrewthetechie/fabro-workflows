@@ -209,7 +209,7 @@ pub async fn execute(
     }
     let script = command_line(target, args);
     let ceiling = Instant::now() + Duration::from_secs(TOTAL_MAX_S);
-    let _lock = match testenv::EnvLock::acquire_async(ceiling).await {
+    let _lock = match testenv::EnvLock::acquire_async(testenv::lock_by(Instant::now(), ceiling)).await {
         Ok(lock) => lock,
         Err(message) => return fail(failure_header("prepare", "none", &message).trim_end()),
     };

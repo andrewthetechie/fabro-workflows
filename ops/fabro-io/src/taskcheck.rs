@@ -142,7 +142,7 @@ pub async fn check_with_budget(
     };
 
     let deadline = Instant::now() + Duration::from_secs(ceiling);
-    let _lock = testenv::EnvLock::acquire_async(deadline).await?;
+    let _lock = testenv::EnvLock::acquire_async(testenv::lock_by(Instant::now(), deadline)).await?;
 
     let path = log_path();
     let mut log = std::fs::File::create(&path)

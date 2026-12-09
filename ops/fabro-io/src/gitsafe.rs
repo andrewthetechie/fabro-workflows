@@ -19,7 +19,10 @@
 
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use tokio::io::AsyncReadExt;
 
 use crate::common;
 use crate::runtests;
@@ -446,7 +449,7 @@ pub async fn baseline_check(
     // preparation just rebuilt. Without a declaration there is nothing to share, so no lock.
     let (held, vars) = match base_test_env(checkout, base)? {
         Some(decl) => {
-            let lock = testenv::EnvLock::acquire_async(ceiling).await?;
+            let lock = testenv::EnvLock::acquire_async(testenv::lock_by(Instant::now(), ceiling)).await?;
             let budget = Duration::from_secs(decl.prepare.timeout)
                 .min(ceiling.saturating_duration_since(Instant::now()));
             if let Err(text) = runtests::prepare_now(&wt, &decl, &extra, budget).await {
@@ -527,10 +530,64 @@ pub(crate) struct Captured {
     pub timed_out: bool,
 }
 
+/// One of a command's output pipes, read on its own task.
+///
+/// A read cannot be cancelled without losing what it already read, so the bytes land in a
+/// shared buffer that [`Drain::finish`] returns after the command has exited.
+struct Drain {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drain {
+    fn spawn<R>(pipe: Option<R>) -> Self
+    where
+        R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    {
+        let bytes: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&bytes);
+        let task = tokio::spawn(async move {
+            let Some(mut pipe) = pipe else { return };
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => match sink.lock() {
+                        Ok(mut sink) => sink.extend_from_slice(&chunk[..n]),
+                        Err(_) => break,
+                    },
+                }
+            }
+        });
+        Self { bytes, task }
+    }
+
+    /// Waits [`testenv::DRAIN_GRACE`] for the pipe's end, then stops reading and returns
+    /// whatever arrived. A poisoned buffer is a reader that panicked, which loses the
+    /// output and not the call.
+    async fn finish(mut self) -> Vec<u8> {
+        if tokio::time::timeout(testenv::DRAIN_GRACE, &mut self.task).await.is_err() {
+            self.task.abort();
+        }
+        self.bytes.lock().map(|bytes| bytes.clone()).unwrap_or_default()
+    }
+
+    /// Stops reading and drops the pipe at once, for output that will not be kept.
+    fn stop(self) {
+        self.task.abort();
+    }
+}
+
 /// Runs a bounded command in its own process group and captures its output.
 ///
 /// The group is killed when `limit` passes, so children (uv, pytest, node) go with the
 /// command.
+///
+/// The exit status is what ends the wait, not the pipes' end-of-file: a command can leave a
+/// process behind (`cargo nextest`, `npx vitest`, a script's `… &`) and that process
+/// inherits the command's stdout, so reading to end-of-file waits for the survivor too. One
+/// such survivor held a `task_check` item to its whole timeout and reported `exit 124` with
+/// no output (#111).
 ///
 /// # Errors
 ///
@@ -538,22 +595,37 @@ pub(crate) struct Captured {
 pub(crate) async fn capture(mut cmd: tokio::process::Command, limit: Duration) -> Result<Captured, String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .process_group(0);
-    let child = cmd.spawn().map_err(|e| format!("cannot run the command: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("cannot run the command: {e}"))?;
     let pid = child.id();
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
-        Ok(Ok(out)) => Ok(Captured {
-            status: out.status.code().map_or("killed".to_string(), |c| c.to_string()),
-            bytes: out.stdout,
-            timed_out: false,
-        }),
-        Ok(Err(e)) => Err(format!("the command failed: {e}")),
+    let out = Drain::spawn(child.stdout.take());
+    // The scripts merge stderr into stdout (`exec 2>&1`). This pipe is drained so a chatty
+    // child cannot fill it, then dropped.
+    let err = Drain::spawn(child.stderr.take());
+    match tokio::time::timeout(limit, child.wait()).await {
+        Ok(Ok(status)) => {
+            let bytes = out.finish().await;
+            let _ = err.finish().await;
+            Ok(Captured {
+                status: status.code().map_or_else(|| "killed".to_string(), |c| c.to_string()),
+                bytes,
+                timed_out: false,
+            })
+        }
+        Ok(Err(e)) => {
+            out.stop();
+            err.stop();
+            Err(format!("the command failed: {e}"))
+        }
         Err(_) => {
             // The whole group: the command usually runs children (uv, pytest, node).
             if let Some(pid) = pid {
                 common::kill_group(pid);
             }
+            out.stop();
+            err.stop();
             Ok(Captured {
                 status: format!("timed out after {}s and was killed", limit.as_secs()),
                 bytes: Vec::new(),

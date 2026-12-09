@@ -287,10 +287,13 @@ recreates its databases on every call for exactly this reason).
 Preparation rebuilds shared state, and two test runs against one database collide. So a
 call holds an exclusive lock on the sandbox's Test environment (`/tmp/fabro/test-env.lock`)
 from before it reads the stamp until its command finishes. A second `run_tests`,
-`fabro-test`, `baseline_check` or `fabro-io test-env` waits its turn. That includes a call
-from another process. Parallel tool calls therefore run one after another.
-`baseline_check` with a command takes the lock only when the repository declares a Test
-environment; otherwise there is nothing to share.
+`fabro-test`, `baseline_check` or `fabro-io test-env` waits its turn, for up to a minute.
+That includes a call from another process. Parallel tool calls therefore run one after
+another. Past the minute the call answers instead of waiting: a wait as long as the call's
+own budget is invisible to the model, because the MCP `tool_timeout` replies first, so the
+tool reads as a hang and is repeated (issue #111). The sentence names the lock's holder and
+how long it waited. `baseline_check` with a command takes the lock only when the repository
+declares a Test environment; otherwise there is nothing to share.
 
 The lock belongs to the process that took it. If a `fabro-test` process is itself killed
 (for example by a shell tool's timeout), the lock is released at once, while the step or

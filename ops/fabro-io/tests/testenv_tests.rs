@@ -738,3 +738,23 @@ fn max_tests_needs_tests_and_is_at_least_one() {
     );
     assert!(zero.contains("targets.x.max_tests"), "{zero}");
 }
+
+#[test]
+fn the_lock_wait_is_a_minute_and_names_how_long_it_waited() {
+    // A call that waited its whole budget reached the model as silence: the MCP tool timeout
+    // answered first, so the tool read as a hang and was repeated (#111). The wait is a
+    // minute, and the sentence a caller gets carries the seconds.
+    assert!(
+        testenv::LOCK_WAIT <= Duration::from_secs(60),
+        "the lock wait is {}s, which the MCP tool timeout cannot distinguish from a hang",
+        testenv::LOCK_WAIT.as_secs()
+    );
+    let start = Instant::now();
+    let own = start + Duration::from_secs(600);
+    assert_eq!(testenv::lock_by(start, own), start + testenv::LOCK_WAIT, "the minute wins");
+    let short = start + Duration::from_secs(5);
+    assert_eq!(testenv::lock_by(start, short), short, "a shorter deadline still wins");
+    let said = testenv::lock_timeout(Duration::from_secs(61));
+    assert!(said.contains("61s"), "{said}");
+    assert!(said.contains("still running in this sandbox"), "{said}");
+}
