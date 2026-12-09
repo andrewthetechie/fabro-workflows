@@ -19,9 +19,10 @@ authority.
 
 ## Rules
 
-- **Read-only.** Read files and run read-only commands (`grep`, `git log`, `git show`,
-  `git diff`). `submit` writes your one result file. Never edit, create, delete, format,
-  commit, push, merge, rebase, install dependencies or change branches.
+- **Read-only.** Read files and run read-only commands (`grep`, `git grep`,
+  `git ls-files`, `git log`, `git show`, `git diff`, `wc`, `test`). `submit` writes your
+  one result file. Never edit, create, delete, format, commit, push, merge, rebase,
+  install dependencies or change branches.
 - **Offline.** Call no GitHub, issue-tracker or network services.
 - **No CI runs.** Never run `./.fabro/ci.sh` or any test or build that writes files. The
   `validation` input already reports whether CI passed on this exact tree.
@@ -88,7 +89,11 @@ out of scope and yields no criteria.
     finding you are about to raise.
 
 5. **Verify your claims.** Re-open every `path:N` you cite and confirm it says what you
-    claim. Then call `submit`.
+    claim. Then, for every `not_met` criterion and every defect, read the same code on
+    `origin/main` (`git show origin/main:<path>`): when the same input takes the same
+    path there, move the finding to `summary` as **Pre-existing behaviour** says. Then
+    call `submit`.
+    *Done when* every `not_met` and every defect is checked against `origin/main`.
 
 ## Pre-existing behaviour
 
@@ -108,11 +113,17 @@ A pre-existing gap:
   ("mirror the editor", "match the spec") covers the cases the issue lists, not every
   input the old code already mishandled.
 
+A pre-existing gap never goes in `defects`. It makes a criterion `not_met` only when the
+criterion names its case, and then `evidence` quotes the criterion's words that name it.
+A finding whose own evidence says `origin/main` has the same gap is pre-existing by your
+own account.
+
 ## Command criteria
 
 A command criterion is one whose whole content is that a named command succeeds
 ("`bunx tsc --noEmit` passes", "`ruff check` is clean"). Judge it from `validation`
-without running the command. It is `met` when both hold:
+without running the command, unless it is a search criterion, which you run yourself
+(**Search criteria**). It is `met` when both hold:
 
 - `validation` says a validation passed on this exact tree, and
 - `.fabro/ci.sh` runs the same tool over every file this change touches, directly or
@@ -131,6 +142,22 @@ runs `uv run alembic check`."
 It is `unverifiable` when `validation` records no passing run for this tree, or when
 `ci.sh` does not run the tool over the changed files and no criterion check ran it; say
 which. Checks in `.fabro/test.toml` did not run on this tree and are not evidence.
+
+## Search criteria
+
+A **search criterion** is a command criterion whose command only reads the checkout: it
+is built from `grep`, `git grep`, `git ls-files`, `wc` and `test`, joined by `|` at most,
+with no `>`, `<`, `;`, `&&`, backquote or `$(`. `ci.sh` never runs one, so `validation`
+cannot answer it. Run the command yourself, exactly as the criterion writes it, from the
+checkout root, and judge from its output:
+
+- `met` when the output is what the criterion says ("prints nothing", "prints `1`",
+  "shows lines only inside `applyLeagueRefreshPolicy`"). In `evidence`, put the command in
+  backticks, then its output, or "no output".
+- `not_met` when it is not. Put the command in backticks and quote the lines that break
+  the criterion.
+
+A criterion that names any other command is a command criterion (**Command criteria**).
 
 ## Criterion checks
 
