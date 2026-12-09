@@ -137,6 +137,32 @@ RUN curl -fsSL -o /tmp/audit.tgz "https://github.com/rustsec/rustsec/releases/do
  && rm /tmp/audit.tgz \
  && cargo audit --version
 
+# cargo-llvm-cov, the tool behind test.yml's `rust-coverage` job (lines + branches, gated
+# by scripts/coverage-gate.mjs against main's baseline with no tolerance). `.fabro/ci.sh`
+# does not run it, so the first sign of a coverage drop is a red CI check, and the
+# `ci_task` that follows has to reproduce the number. Without these binaries the coder
+# downloads the tool, writes its own harness and spends the stage on it: run
+# 01M8YCTVY4ZDTP2B3D5JHWCJJZ lost 2 h to one `iterate_t1` attempt that way and hit the
+# 120m timeout (2026-12-04). Same version as test.yml (`cargo-llvm-cov@0.9.2`); same pair
+# as Dockerfile.rust-node; bump them together.
+ARG CARGO_LLVM_COV_VERSION=0.9.2
+ARG CARGO_LLVM_COV_SHA256=1e0ed5c64f11e9217f7b9d7c776b3125eab26f27d49313919c909881a2fc7cff
+RUN curl -fsSL -o /tmp/llvmcov.tgz "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" \
+ && echo "${CARGO_LLVM_COV_SHA256}  /tmp/llvmcov.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/llvmcov.tgz -C /usr/local/bin cargo-llvm-cov \
+ && rm /tmp/llvmcov.tgz
+
+# The toolchain test.yml runs coverage on (`COVERAGE_TOOLCHAIN`): `--branch` needs a
+# nightly, and CI never makes it the rustup default, so it is called as
+# `cargo +nightly-2026-10-25 llvm-cov ...`. Keep the date equal to test.yml's. The stable
+# toolchain gets `llvm-tools-preview` too, for line-only runs.
+ARG COVERAGE_TOOLCHAIN=nightly-2026-10-25
+RUN rustup component add llvm-tools-preview \
+ && rustup toolchain install "${COVERAGE_TOOLCHAIN}" --profile minimal -c llvm-tools-preview \
+ && chmod -R a+rX /usr/local/rustup /usr/local/cargo \
+ && cargo llvm-cov --version \
+ && cargo "+${COVERAGE_TOOLCHAIN}" llvm-cov --version
+
 # The warmed cargo registry for the strangler workspace (ADR 0029): without it the
 # offline cache check has nothing to find (the first nightly build after #3223 failed
 # exactly there). World-readable like the rest of /usr/local/cargo.

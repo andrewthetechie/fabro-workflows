@@ -84,6 +84,18 @@ CARGO_AUDIT_VERSION_PYNODE=$(sed -n 's/^ARG CARGO_AUDIT_VERSION=//p' "$HERE/Dock
 [ "$CARGO_AUDIT_VERSION" = "$CARGO_AUDIT_VERSION_PYNODE" ] \
   || { echo "ERROR: CARGO_AUDIT_VERSION differs between Dockerfile.rust-node ($CARGO_AUDIT_VERSION) and Dockerfile.python-node ($CARGO_AUDIT_VERSION_PYNODE)" >&2; exit 1; }
 
+# cargo-llvm-cov is pinned in the same two Dockerfiles; the same rule. The version is
+# lawncare-saas's test.yml `cargo-llvm-cov@...`, and COVERAGE_TOOLCHAIN is its nightly.
+CARGO_LLVM_COV_VERSION=$(sed -n 's/^ARG CARGO_LLVM_COV_VERSION=//p' "$HERE/Dockerfile.rust-node")
+CARGO_LLVM_COV_VERSION_PYNODE=$(sed -n 's/^ARG CARGO_LLVM_COV_VERSION=//p' "$HERE/Dockerfile.python-node")
+[ -n "$CARGO_LLVM_COV_VERSION" ] \
+  || { echo "ERROR: no ARG CARGO_LLVM_COV_VERSION in Dockerfile.rust-node" >&2; exit 1; }
+[ "$CARGO_LLVM_COV_VERSION" = "$CARGO_LLVM_COV_VERSION_PYNODE" ] \
+  || { echo "ERROR: CARGO_LLVM_COV_VERSION differs between Dockerfile.rust-node ($CARGO_LLVM_COV_VERSION) and Dockerfile.python-node ($CARGO_LLVM_COV_VERSION_PYNODE)" >&2; exit 1; }
+COVERAGE_TOOLCHAIN=$(sed -n 's/^ARG COVERAGE_TOOLCHAIN=//p' "$HERE/Dockerfile.python-node")
+[ -n "$COVERAGE_TOOLCHAIN" ] \
+  || { echo "ERROR: no ARG COVERAGE_TOOLCHAIN in Dockerfile.python-node" >&2; exit 1; }
+
 # To stderr, not stdout: sync_repo and assemble_context are read with $(...)
 # and anything they print on stdout becomes part of the sha or the context path.
 log() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
@@ -254,7 +266,9 @@ verify_image() {
   # exits 101 when it is absent.
   log "verify $tag: tools check, offline"
   if docker run --rm --network=none -e NEXTEST_VERSION="$NEXTEST_VERSION" \
-      -e CARGO_AUDIT_VERSION="$CARGO_AUDIT_VERSION" --entrypoint bash "$tag" -c '
+      -e CARGO_AUDIT_VERSION="$CARGO_AUDIT_VERSION" \
+      -e CARGO_LLVM_COV_VERSION="$CARGO_LLVM_COV_VERSION" \
+      -e COVERAGE_TOOLCHAIN="$COVERAGE_TOOLCHAIN" --entrypoint bash "$tag" -c '
         set -eu
         rg --version | head -1
         if [ "'"$tag"'" = fabro-ts:local ]; then command -v node >/dev/null || { echo "no node"; exit 1; }; fi
@@ -308,6 +322,12 @@ verify_image() {
           echo "libclang ok"
           cargo audit --version | grep -qwF "$CARGO_AUDIT_VERSION" \
             || { echo "cargo-audit is not $CARGO_AUDIT_VERSION"; exit 1; }
+          # A coverage check that goes red is reproduced with this binary, not one the
+          # coder downloads (lawncare-saas lost 2 h to that on 2026-12-04).
+          cargo llvm-cov --version | grep -qwF "$CARGO_LLVM_COV_VERSION" \
+            || { echo "cargo-llvm-cov is not $CARGO_LLVM_COV_VERSION"; exit 1; }
+          rustup component list --installed | grep -q "^llvm-tools" \
+            || { echo "no llvm-tools-preview on the stable toolchain"; exit 1; }
           # flakeradar shares this image and its suite needs the server.
           command -v fabro-pg-ensure >/dev/null || { echo "no fabro-pg-ensure"; exit 1; }
         fi
@@ -322,6 +342,14 @@ verify_image() {
             || { echo "cargo-audit is not $CARGO_AUDIT_VERSION"; exit 1; }
           cargo fmt --version
           cargo clippy --version
+          # test.yml'"'"'s rust-coverage job: `cargo +$COVERAGE_TOOLCHAIN llvm-cov --branch`.
+          cargo llvm-cov --version | grep -qwF "$CARGO_LLVM_COV_VERSION" \
+            || { echo "cargo-llvm-cov is not $CARGO_LLVM_COV_VERSION"; exit 1; }
+          cargo "+$COVERAGE_TOOLCHAIN" llvm-cov --version >/dev/null \
+            || { echo "no $COVERAGE_TOOLCHAIN toolchain for cargo-llvm-cov"; exit 1; }
+          rustup component list --installed --toolchain "$COVERAGE_TOOLCHAIN" | grep -q "^llvm-tools" \
+            || { echo "no llvm-tools-preview on $COVERAGE_TOOLCHAIN"; exit 1; }
+          echo "cargo-llvm-cov $CARGO_LLVM_COV_VERSION on $COVERAGE_TOOLCHAIN"
           echo "rustc $(rustc --version)"
         fi
       ' >"$WORK/verify-tools-$repo.log" 2>&1; then

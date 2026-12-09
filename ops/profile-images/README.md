@@ -8,9 +8,9 @@ dependency caches, and — where its tests need one — a PostgreSQL server.
 | Environment id | Repository | Image tag | Base | Toolchain | Database |
 |---|---|---|---|---|---|
 | `python` | jelly-swipe | `fabro-python:local` | `python:3.13.15-trixie` | python 3.13.15, **node 20.19.5**, uv | — |
-| `python-node` | lawncare-saas | `fabro-python-node:local` | `node:26.13.1-bookworm-slim` | node 26.13.1, uv + **baked CPython 3.13**, **rust 1.100.0**, cargo-nextest 0.9.151, cargo-audit 0.23.0 (ADR 0029 port) | **PostgreSQL 17** |
+| `python-node` | lawncare-saas | `fabro-python-node:local` | `node:26.13.1-bookworm-slim` | node 26.13.1, uv + **baked CPython 3.13**, **rust 1.100.0**, cargo-nextest 0.9.151, cargo-audit 0.23.0 (ADR 0029 port), **cargo-llvm-cov 0.9.2 + nightly-2026-10-25 with llvm-tools-preview** (test.yml's rust-coverage job) | **PostgreSQL 17** |
 | `ts` | womens-fantasy-sports | `fabro-ts:local` | `oven/bun:1.4.5` | bun 1.4.5, **node 26.13.1**, **uv + baked CPython 3.14** | **PostgreSQL 18** |
-| `rust-node` | writers-app, flakeradar | `fabro-rust-node:local` | `rust:1.100.0-trixie` | rust 1.100.1 (rustup over base), **node 26.13.1**, cargo-nextest 0.9.151, cargo-audit 0.23.0 | **PostgreSQL 19** |
+| `rust-node` | writers-app, flakeradar | `fabro-rust-node:local` | `rust:1.100.0-trixie` | rust 1.100.1 (rustup over base), **node 26.13.1**, cargo-nextest 0.9.151, cargo-audit 0.23.0, **cargo-llvm-cov 0.9.2** (stable `llvm-tools-preview`, no nightly) | **PostgreSQL 19** |
 | `rust-game` | space-game | `fabro-rust-game:local` | `rust:1.99.1-trixie` | rust 1.99.1 (base tag carries the pin), wasm32 target, cargo-nextest 0.9.151, just 1.59.0, taplo 0.10.0, typos 1.52.2, actionlint 1.7.11, cargo-deny 0.22.0, **Bevy system libs (udev, Wayland, xkbcommon, ALSA) + Mesa lavapipe** | — |
 
 Every image contains `git`, `jq`, `gh` (v2.100.0), `bash`, `rg`, `fabro-code` and `fabro-io`:
