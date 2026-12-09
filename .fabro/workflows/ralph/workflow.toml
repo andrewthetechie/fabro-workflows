@@ -276,14 +276,21 @@ script = "fabro-io guard; [ $? -eq 2 ] && exit 2; exit 0"
 # box sessions of 2026-11-17 to 11-29 submitted at p95 29-31m, and every timeout lost the whole
 # review. Each MIN is at least 10m under its node's timeout. An image without `fabro-io deadline`
 # exits 64 with nothing on stdout, so the wrapper turns it into 0 and the hook does nothing.
+#
+# `plan` is in (#113): run 01M9BSRK's repair visit was killed at its 80m timeout still working --
+# 74 LLM calls in, one request cut off 1.2s after its first token -- and the retry then produced
+# the plan in 32m, so the wall-clock kill cost 80 minutes and bought nothing. A refused tool call
+# with a *submit now* reason is a result the plan gate can read. `iterate_t1`..`iterate_t4` stay
+# out (#96): a cut-off Iteration submits `progress`, which is a miss, and two misses move the Task
+# to a hosted rung, so a deadline there would demote Tasks, not save them.
 [[run.hooks]]
 id = "io-deadline"
 event = "pre_tool_use"
-matcher = "^(local_spec|local_standards|plan_review)$"
+matcher = "^(local_spec|local_standards|plan|plan_review)$"
 blocking = true
 sandbox = true
 timeout = "5s"
-script = "fabro-io deadline local_spec=30/15 local_standards=30/15 plan_review=30/15; [ $? -eq 2 ] && exit 2; exit 0"
+script = "fabro-io deadline local_spec=30/15 local_standards=30/15 plan=60/30 plan_review=30/15; [ $? -eq 2 ] && exit 2; exit 0"
 
 # Discord. sandbox = false runs the script in the server container, where the webhook URL
 # lives; blocking = false so a Discord outage cannot stall a run. `checkpoint_saved`, not
