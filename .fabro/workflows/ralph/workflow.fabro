@@ -286,9 +286,14 @@ if [ ! -s /tmp/fabro/task-map.md ]; then rm -f /tmp/fabro/task-map.md; fi"]
     // 2026-10-21..28 (62 visits, kimi-k3 and its fallbacks): p50 9.4m, p95 17.8m, heaviest
     // 73k output tokens, and 7 visits hit the 20m timeout. The heaviest visit projects to
     // ~34m on QFN (33-45 tok/s), which is what this node runs on: it runs on the box only
-    // since the trial closed (2026-11-24, ADR 0034 D5), and the number is still the two-slot
-    // doubling of 2026-11-11, unmeasured.
+    // since the trial closed (2026-11-24, ADR 0034 D5).
     // 2026-11-11: timeout DOUBLED for two-slot boxes (each slot runs slower; more throughput, longer tasks). Unmeasured on two slots: re-time from runs.
+    // Measured 2026-12-08 (#113, run 01M9BSRK): the two-slot number held, but a repair visit
+    // was killed at the 80m wall still working -- 74 LLM calls in, one request cut off 1.2s
+    // after its first token -- and the retry planned in 32m. A repair round needs more than
+    // 80m, so the wall clock alone is the wrong bound: the `io-deadline` hook (workflow.toml,
+    // R20) now covers `plan` at 60/30, and a session past its budget submits a Task list the
+    // plan gate can read instead of losing the visit.
     plan [label="Plan the issue", class="plan", timeout="80m", max_retries=1, prompt="@prompts/plan.md.j2"]
 
     // ---- Validate the plan (C2) ----
