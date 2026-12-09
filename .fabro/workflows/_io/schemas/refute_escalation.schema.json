@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "refute_escalation",
+  "title": "refute_escalation — the escalation reviewer's rulings on a Refuter hold",
+  "description": "The output of `refute_escalate` (docs/plans/refuter-escalation C3). One ruling per held item in refute_held.json, keyed by its id. This schema checks shape only: whether a `clear` ruling's evidence holds is refute_escalate_gate's check, and a clear that fails it counts as `uphold`. A valid Input receipt proves this schema passed (submit stamped _io). _io is stamped by the server and is not part of this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "rulings"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Two or three sentences: what you checked and what you ruled."
+    },
+    "rulings": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per held item, in any order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "ruling", "ground", "evidence"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[cd][0-9]+$",
+            "description": "The held item's id from refute_held.json: c<N> for a criterion, d<N> for a defect."
+          },
+          "ruling": {
+            "type": "string",
+            "enum": ["clear", "uphold"],
+            "description": "`clear` when the finding is wrong, `uphold` when it stands or you cannot show it is wrong."
+          },
+          "ground": {
+            "type": "string",
+            "enum": ["met", "wrong", "pre_existing", "none"],
+            "description": "Why a `clear` holds: `met` (criterion only), `wrong` (defect only), `pre_existing` (either). `none` for every `uphold`."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "For `met`: a path:N in this checkout, or a backticked read-only command and its output. For `wrong`: a path:N in this checkout. For `pre_existing`: origin/main:path:N. For `uphold`: one sentence on why the finding stands, or empty."
+          }
+        }
+      }
+    }
+  }
+}

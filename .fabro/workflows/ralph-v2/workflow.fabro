@@ -1520,7 +1520,7 @@ case \"$V\" in '' | *[!0-9]*) V=0 ;; esac
 V=$((V + 1))
 echo $V > /tmp/fabro/refute_visits
 DROP=$(cat $R/refute_dropped.json 2>/dev/null || echo '[]')
-rm -f $R/refute.json $R/refute_verdict $R/refute_reason.txt $R/refute_dropped.json $R/refute_survivors.json
+rm -f $R/refute.json $R/refute_verdict $R/refute_reason.txt $R/refute_dropped.json $R/refute_survivors.json $R/refute_held.json $R/refute_escalation.json $R/refute_escalation_checked.json
 rm -f $R/refute_issues.json $R/refute_diff.patch $R/refute_omitted.txt $R/refute_delta.patch $R/refute_history.md $R/post_deploy.md $R/hygiene_rulings.json $R/refute_judged.json
 if [ -f /tmp/fabro/hygiene.sh ] && [ -n \"$(jq -r '.head // empty' $R/hygiene.json 2>/dev/null)\" ] && [ \"$(git rev-parse \"$(jq -r '.head // empty' $R/hygiene.json 2>/dev/null)^{tree}\" 2>/dev/null || echo x)\" = \"$(git rev-parse 'HEAD^{tree}' 2>/dev/null || echo y)\" ] && git diff --quiet HEAD; then
   sh /tmp/fabro/hygiene.sh > /dev/null 2>&1 || true

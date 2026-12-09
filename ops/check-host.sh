@@ -40,7 +40,10 @@ declare -A BASELINE=(
     [dependabot]="51 nodes, 115 edges"
     [merge-queue]="8 nodes, 10 edges"
     [scout]="9 nodes, 11 edges"
-    [ralph]="59 nodes, 155 edges"
+    # 2026-12-08 (refuter-escalation 03): the hold's escalation -- refute_escalate_prep,
+    # refute_escalate and refute_escalate_gate (+3 nodes), refute_gate's hold edge split in two
+    # (+1) and the three nodes' five edges: 62 nodes and 161 edges.
+    [ralph]="62 nodes, 161 edges"
     # `ralph-v2`, the trial's second arm (ADR 0034, docs/plans/ralph-v2/05): ralph minus the
     # fourth rung, plus the per-Task plan (task 07: task_plan and task_plan_gate), the per-Task
     # review loop (task 08: task_review_prep, task_refute, task_review, their two check nodes,

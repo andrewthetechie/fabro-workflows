@@ -2505,3 +2505,478 @@ def test_ralph_local_review_edges(ck):
     ck("lr edges: nothing in the local review reaches stop_reason", "0", count("^local_[a-z_]*->stop_reason", e))
     ck("lr edges: nothing in the local review reaches mark_needs_human", "0", count("^local_[a-z_]*->mark", e))
     ck("lr edges: hygiene never reaches the Refuter directly", "0", count("^hygiene->refute_prep", e))
+
+
+# ---------------------------------------------------------------------------
+# The Refuter hold escalation (docs/plans/refuter-escalation, task 03): a Refuter hold with
+# findings goes to refute_escalate, gpt-6.1-terra, which may clear a held finding it shows is
+# wrong on a checked ground, and a full clear is a pass. The edges (C1), refute_escalate_prep
+# (C2), refute_escalate_gate (C4, C5), the package's facts (D3, D4, C6) and one round in node
+# order, over RalphRefute's real repository. The branch deletes tests/test_old.py and
+# origin/main still has it, so `origin/main:tests/test_old.py:N` is a citation only
+# origin/main can satisfy.
+# ---------------------------------------------------------------------------
+ESV = "ra1esa1esa1esa1esa1esa1esa1esa1esa1es"
+ESC_ASSETS = REPO_ROOT / "docs" / "plans" / "refuter-escalation" / "assets"
+C_BAD = "The parser rejects a bad token"
+D_FIX = {"file": "src/lib.rs", "line": 2, "scenario": "g() returns 1 for every input"}
+
+
+def esc_criterion(status, criterion, evidence):
+    return {"status": status, "criterion": criterion, "evidence": evidence}
+
+
+def esc_ruling(id_, ruling, ground, evidence):
+    return {"id": id_, "ruling": ruling, "ground": ground, "evidence": evidence}
+
+
+def verdict_of(X):
+    return cat(X.T / "review/refute_verdict")
+
+
+class RalphEscalation(RalphRefute):
+    """RalphRefute's repository and nodes, plus the escalation's two command nodes and
+    review_gate, staged from ralph's graph."""
+    STAGED = RalphRefute.STAGED + ("refute_escalate_prep.sh", "refute_escalate_gate.sh", "review_gate.sh")
+
+    def __init__(self, ck, tmp_path, name):
+        super().__init__(ck, tmp_path, name)
+        self.eprep = stage_r(ck, "refute_escalate_prep", self.T)
+        self.egate = stage_r(ck, "refute_escalate_gate", self.T)
+        self.rgate = stage_r(ck, "review_gate", self.T)
+
+    def survivors(self, criteria, defects):
+        write(self.T / "review/refute_survivors.json",
+              jq_n("{criteria:$c,defects:$d}", "--argjson", "c", json.dumps(criteria), "--argjson", "d", json.dumps(defects)) + "\n")
+
+    def held(self, filt):
+        return jq(filt, file=self.T / "review/refute_held.json")
+
+    def esc_result(self, *rulings, visit=ESV, doc=None):
+        """A fixture refute_escalation.json, as submit writes it: the rulings and the receipt."""
+        body = doc if doc is not None else {"summary": "checked each held item", "rulings": list(rulings)}
+        if visit and doc is None:
+            body = {"_io": {"visit": visit, "binary": "0.1.0", "stage": "ralph.refute_escalate"}, **body}
+        write(self.T / "review/refute_escalation.json", json.dumps(body) + "\n")
+
+    def held_state(self):
+        """What refute_gate leaves on a fail hold that did not run out."""
+        write(self.T / "review/refute_verdict", "fail\n")
+        write(self.T / "review/refute_reason.txt", "The refuter could not confirm the work is done: not_met: the parser rejects a bad token.\n")
+        write(self.T / "refute_route", "hold\n")
+
+    def run_prep(self):   # the escalation's prep, not the Refuter's
+        return sh(self.eprep, cwd=self.wt, stderr="keep")
+
+    def run_egate(self):
+        return sh(self.egate, cwd=self.wt, stderr="keep")
+
+    def checked(self, filt):
+        return jq(filt, file=self.T / "review/refute_escalation_checked.json")
+
+    def esc_files(self, label, script=None):
+        """The gate's (or another node's) run into label.out/.err/.rc, for routing_check."""
+        run_files(["sh", script or self.egate], self.T / label, cwd=self.wt)
+        return self.T / label
+
+
+def test_ralph_escalation_edges(ck):
+    e = edges(RAPH)
+    for name, edge in (
+        ("esc edges: a fail hold escalates", "refute_gate->refute_escalate_prep context.refute_route=hold && context.loop_exhausted=false && context.refute_verdict=fail"),
+        ("esc edges: an invalid hold keeps today's edge", "refute_gate->review_prep context.refute_route=hold && context.loop_exhausted=false && context.refute_verdict=invalid"),
+        ("esc edges: the judge runs when the prep says so", "refute_escalate_prep->refute_escalate outcome=succeeded && context.refute_escalate=true"),
+        ("esc edges: the judge reaches its gate on success", "refute_escalate->refute_escalate_gate outcome=succeeded"),
+        ("esc edges: the gate falls back to the reviews, never a stop", "refute_escalate_gate->review_prep "),
+    ):
+        ck(name, "1", count(edge, e, flags="xF"))
+    ck("esc edges: the old hold edge is gone", "0",
+       count("^refute_gate->review_prep context.refute_route=hold && context.loop_exhausted=false$", e))
+    for node in ("refute_escalate_prep", "refute_escalate", "refute_escalate_gate"):
+        ck(f"esc edges: {node} has exactly one unconditional edge", "1", count(f"^{node}->", "\n".join(l for l in e.split("\n") if l.startswith(f"{node}->") and l.endswith(" "))))
+    ck("esc edges: nothing in the escalation reaches stop_reason or a mark", "0", count("^refute_escalate[a-z_]*->(stop_reason|mark)", e))
+    rg = "\n".join(l for l in e.split("\n") if l.startswith("refute_gate->"))
+    ck("esc edges: refute_gate has six exits", "6", count(".", rg))
+    ck("esc edges: refute_gate's other edges are as they were", "1|1|1|1", "|".join(count(x, rg, flags="xF") for x in (
+        "refute_gate->review_prep context.refute_route=tasks", "refute_gate->review_prep context.refute_route=pass",
+        "refute_gate->open_pr context.refute_route=hold && context.loop_exhausted=true", "refute_gate->stop_reason ")))
+
+
+def test_ralph_escalation_package(ck):
+    """D3, D4 and C6 as fabro reads them: the stylesheet, the fallbacks, the matcher, the
+    manifest and the assets."""
+    text = RAPH.read_text()
+    ck("esc package: the judge is the .refute-escalate stage", "1", count('class="refute-escalate"', text, flags="F"))
+    ck("esc package: .refute-escalate resolves to gpt-6.1-terra", "gpt-6.1-terra", stylesheet_models(RAPH).get("refute-escalate", ""))
+    ck("esc package: reasoning_effort high on the class", "1", count(".refute-escalate  { model: gpt-6.1-terra; reasoning_effort: high; }", text, flags="F"))
+    decl = next(l for l in text.split("\n") if l.startswith("    refute_escalate ["))
+    for name, needle in (("timeout 20m", 'timeout="20m"'), ("max_retries 1", "max_retries=1"), ("the prompt", 'prompt="@prompts/refute_escalate.md.j2"')):
+        ck(f"esc package: the judge declares {name}", "1", count(needle, decl, flags="F"))
+    for toml in (RALPH_TOML, WF / "ralph-v2" / "workflow.toml"):
+        fallbacks = tomllib.loads(toml.read_text())["run"]["model"]["fallbacks"]
+        ck(f"esc package: no fallback row is keyed gpt-6.1-terra ({toml.parent.name})", "False", str("gpt-6.1-terra" in fallbacks))
+    guard = tomllib.loads(RALPH_TOML.read_text())["run"]["hooks"]
+    matcher = next(h["matcher"] for h in guard if h["id"] == "io-guard")
+    ck("esc package: io-guard matches refute_escalate", "1", "1" if re.search(matcher, "refute_escalate") else "0")
+    manifest = tomllib.loads(RALPH_TOML.read_text())["run"]["environment"]["env"]["FABRO_IO_MANIFEST"]
+    manifest = json.loads(manifest)
+    stage = manifest["stages"]["refute_escalate"]
+    ck("esc package: the stage is in the generated manifest, hosted", "false", str(stage["box"]).lower())
+    ck("esc package: its output and schema", "/tmp/fabro/review/refute_escalation.json|refute_escalation", stage["output"]["path"] + "|" + stage["output"]["schema"]["$id"])
+    ck("esc package: its inputs in C3's order", "held|issues|diff|omitted|validation", "|".join(i["name"] for i in stage["inputs"]))
+    for path in ("/tmp/fabro/review/refute.json", "/tmp/fabro/review/refute_verdict", "/tmp/fabro/review/refute_reason.txt",
+                 "/tmp/fabro/review/refute_survivors.json", "/tmp/fabro/review/refute_dropped.json", "/tmp/fabro/review/refute_history.md",
+                 "/tmp/fabro/review/standards.json", "/tmp/fabro/review/spec.json", "/tmp/fabro/review/hygiene_rulings.json"):
+        ck(f"esc package: the judge may not read {path.rsplit('/', 1)[1]}", "1", "1" if path in stage["sealed"] else "0")
+    for own in ("/tmp/fabro/review/refute_held.json", stage["output"]["path"]):
+        ck(f"esc package: the judge's own {own.rsplit('/', 1)[1]} is not Sealed against it", "0", "1" if own in stage["sealed"] else "0")
+    for sid, st in manifest["stages"].items():
+        if sid != "refute_escalate" and (sid == "refute" or "/tmp/fabro/review/refute.json" in st.get("sealed", [])):
+            ck(f"esc package: {sid} seals the three escalation files", "3", "3" if all(p in st["sealed"] for p in (
+                "/tmp/fabro/review/refute_held.json", "/tmp/fabro/review/refute_escalation.json", "/tmp/fabro/review/refute_escalation_checked.json")) else "0")
+    ck("esc package: the prompt is the asset, byte for byte", "True", str((WF / "ralph/prompts/refute_escalate.md.j2").read_bytes() == (ESC_ASSETS / "refute_escalate.md.j2").read_bytes()))
+    ck("esc package: the schema is the asset, byte for byte", "True", str((WF / "_io/schemas/refute_escalation.schema.json").read_bytes() == (ESC_ASSETS / "refute_escalation.schema.json").read_bytes()))
+    ck("esc package: the judge's prompt names no /tmp/fabro path", "0", count("/tmp/fabro", file=WF / "ralph/prompts/refute_escalate.md.j2"))
+
+
+def test_ralph_escalation_prep(ck, tmp_path):
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-prep")
+    W = lambda k, r: ctx(lastjson(r.out), k)
+    D2 = {"file": "tests/test_old.py", "line": None, "scenario": R_SCN}
+
+    def state(criteria, defects):
+        X.fresh()
+        write(X.T / "refute_visits", "3\n")
+        write(X.T / "review/refute_escalation.json", "{}\n")
+        write(X.T / "review/refute_escalation_checked.json", "[]\n")
+        X.survivors(criteria, defects)
+
+    # D2: a tampering ruling never escalates, and the three files go first even on a skip.
+    state([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check")], [D_FIX])
+    write(X.T / "review/hygiene_rulings.json", json.dumps([R_TAMPER]) + "\n")
+    r = X.run_prep()
+    ck("ep tampering: exit 0", "0", r.rc)
+    ck("ep tampering: no escalation", "false", W("refute_escalate", r))
+    ck("ep tampering: the reason", "tampering", W("refute_escalate_skip", r))
+    ck("ep tampering: one routing object", "1", count("context_updates", r.out))
+    ck("ep tampering: the held file is not written", "absent", present(X.T / "review/refute_held.json"))
+    ck("ep tampering: the earlier result and checked file are deleted", "absent|absent", present(X.T / "review/refute_escalation.json") + "|" + present(X.T / "review/refute_escalation_checked.json"))
+    ck("ep tampering: the note", "1", count("escalation skipped: tampering", r.err))
+    ck("ep tampering: no brace on stderr", "0", count("[{}]", r.err))
+
+    state([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check")], [])
+    rm(X.T / "review/refute_survivors.json")
+    r = X.run_prep()
+    ck("ep no survivors file: exit 0", "0", r.rc)
+    ck("ep no survivors file: no_survivors", "no_survivors", W("refute_escalate_skip", r))
+    ck("ep no survivors file: no escalation", "false", W("refute_escalate", r))
+    write(X.T / "review/refute_survivors.json", "[1, 2]\n"); r = X.run_prep()
+    ck("ep survivors not an object: no_survivors", "no_survivors", W("refute_escalate_skip", r))
+    write(X.T / "review/refute_survivors.json", "{not json"); r = X.run_prep()
+    ck("ep survivors unreadable: no_survivors and exit 0", "no_survivors|0", W("refute_escalate_skip", r) + "|" + str(r.rc))
+
+    state([esc_criterion("met", C_BAD, "src/math.py:2")], []); r = X.run_prep()
+    ck("ep all met: nothing_held", "nothing_held", W("refute_escalate_skip", r))
+    ck("ep all met: no escalation", "false", W("refute_escalate", r))
+
+    state([esc_criterion("met", "the suite passes", "src/math.py:1"),
+           esc_criterion("not_met", C_BAD, "src/math.py:2 has no check"),
+           esc_criterion("unverifiable", "The screen looks right", "needs a browser")], [D_FIX, D2])
+    r = X.run_prep()
+    ck("ep go: exit 0", "0", r.rc)
+    ck("ep go: escalates", "true", W("refute_escalate", r))
+    ck("ep go: no skip reason", "", W("refute_escalate_skip", r))
+    ck("ep go: one routing object", "1", count("context_updates", r.out))
+    ck("ep go: round from refute_visits", "3", X.held(".round"))
+    ck("ep go: held criteria in file order, met left out", '["c1","c2"]', X.held("[.criteria[].id] | tojson"))
+    ck("ep go: c1 is the not_met with its text", "not_met|" + C_BAD + "|src/math.py:2 has no check", X.held('.criteria[0] | [.status, .criterion, .evidence] | join("|")'))
+    ck("ep go: c2 is the unverifiable", "unverifiable|The screen looks right|needs a browser", X.held('.criteria[1] | [.status, .criterion, .evidence] | join("|")'))
+    ck("ep go: every defect in file order, numbered d1..", "d1|d2", X.held('[.defects[].id] | join("|")'))
+    ck("ep go: a defect keeps its line", "src/lib.rs|2", X.held('.defects[0] | [.file, (.line | tostring)] | join("|")'))
+    ck("ep go: a line of null stays null", "null", X.held(".defects[1].line"))
+    ck("ep go: the earlier result and checked file are deleted", "absent|absent", present(X.T / "review/refute_escalation.json") + "|" + present(X.T / "review/refute_escalation_checked.json"))
+    ck("ep go: the note", "1", count("escalation: round 3, 2 held criterion(s) and 2 defect(s)", r.err))
+    ck("ep go: the routing contract", "true", routing_check(ck, "ep go", X.esc_files("epgo", X.eprep), ".context_updates.refute_escalate"))
+    write(X.T / "review/hygiene_rulings.json", json.dumps([R_TAMPER]) + "\n")
+    ck("ep skip: a skip keeps the contract too", "false", routing_check(ck, "ep skip", X.esc_files("epskip", X.eprep), ".context_updates.refute_escalate"))
+    rm(X.T / "review/hygiene_rulings.json"); X.run_prep()
+    write(X.T / "refute_visits", "garbage\n"); X.run_prep()
+    ck("ep go: a bad visit counter reads 0", "0", X.held(".round"))
+    rm(X.T / "refute_visits"); X.run_prep()
+    ck("ep go: no visit counter reads 0", "0", X.held(".round"))
+    write(X.T / "refute_visits", "3\n")
+    # A defect alone escalates (D1), and so does an unverifiable-only hold.
+    X.survivors([esc_criterion("met", "the suite passes", "src/math.py:1")], [D_FIX]); r = X.run_prep()
+    ck("ep defect only: escalates with no criterion", "true|0|1", W("refute_escalate", r) + "|" + X.held(".criteria | length") + "|" + X.held(".defects | length"))
+    X.survivors([esc_criterion("unverifiable", "The screen looks right", "needs a browser")], []); r = X.run_prep()
+    ck("ep unverifiable only: escalates", "true", W("refute_escalate", r))
+    ck("ep unverifiable only: holds that criterion", "c1|unverifiable", X.held('[.criteria[] | .id + "|" + .status] | join(",")'))
+
+
+def test_ralph_escalation_gate_clears(ck, tmp_path):
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-clears")
+    W = lambda k, r: ctx(lastjson(r.out), k)
+    verdict = lambda: cat(X.T / "review/refute_verdict")
+    route = lambda: cat(X.T / "refute_route")
+
+    def setup(*rulings, **kw):
+        X.fresh()
+        mkreadok(X.T, ESV)
+        write(X.T / "refute_visits", "3\n")
+        X.survivors([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check"),
+                     esc_criterion("unverifiable", "grep -c def tests/test_math.py prints 1", "ci.sh does not run it"),
+                     esc_criterion("unverifiable", "git ls-files tests/test_old.py prints nothing", "unverifiable"),
+                     esc_criterion("not_met", "the old tests are ported", "the parser error path has no test")],
+                    [D_FIX, {"file": "tests/test_old.py", "line": None, "scenario": R_SCN}])
+        X.prep = X.run_prep()
+        X.held_state()
+        X.esc_result(*rulings, **kw)
+
+    # Clears that hold, one per ground and per form (C4).
+    setup(esc_ruling("c1", "clear", "met", "src/math.py:2 rejects the bad token"),
+          esc_ruling("c2", "clear", "met", "`grep -c def tests/test_math.py` prints 1"),
+          esc_ruling("c3", "clear", "met", "`git ls-files tests/test_old.py` prints nothing"),
+          esc_ruling("c4", "clear", "pre_existing", "the same gap is on origin/main: origin/main:tests/test_old.py:2 has no such test"),
+          esc_ruling("d1", "clear", "wrong", "src/lib.rs:2 handles that input"),
+          esc_ruling("d2", "clear", "wrong", "src/lib.rs:1"))
+    r = X.run_egate()
+    ck("eg cleared: exit 0", "0", r.rc)
+    ck("eg cleared: outcome", "cleared", W("refute_escalation", r))
+    ck("eg cleared: counts", "6|0", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    ck("eg cleared: route key", "pass", W("refute_route", r))
+    ck("eg cleared: the four keys, and only them", "refute_escalation,refute_escalation_cleared,refute_escalation_upheld,refute_route", jq('.context_updates | keys | join(",")', lastjson(r.out)))
+    ck("eg cleared: the verdict file is pass", "pass", verdict())
+    ck("eg cleared: the reason is deleted", "absent", present(X.T / "review/refute_reason.txt"))
+    ck("eg cleared: the route file is pass", "pass", route())
+    ck("eg cleared: the checked file, one entry per held item in held order", '["c1","c2","c3","c4","d1","d2"]', X.checked("[.[].id] | tojson"))
+    ck("eg cleared: kinds from the ids", '["criterion","criterion","criterion","criterion","defect","defect"]', X.checked("[.[].kind] | tojson"))
+    ck("eg cleared: statuses are the Refuter's", '["not_met","unverifiable","unverifiable","not_met","defect","defect"]', X.checked("[.[].status] | tojson"))
+    ck("eg cleared: rulings and checks", '["clear","clear","clear","clear","clear","clear"]|["ok","ok","ok","ok","ok","ok"]', X.checked("[.[].ruling] | tojson") + "|" + X.checked("[.[].check] | tojson"))
+    ck("eg cleared: grounds and evidence kept", '["met","met","met","pre_existing","wrong","wrong"]', X.checked("[.[].ground] | tojson"))
+    ck("eg cleared: a criterion's text", C_BAD, X.checked(".[0].text"))
+    ck("eg cleared: a defect's text with its line", "src/lib.rs:2: g() returns 1 for every input", X.checked(".[4].text"))
+    ck("eg cleared: a defect with no line keeps the file and the scenario", "tests/test_old.py: " + R_SCN, X.checked(".[5].text"))
+    ck("eg cleared: the note", "1", count("escalation gate: cleared, 6 cleared and 0 upheld", r.err))
+    ck("eg cleared: the routing contract", "pass", routing_check(ck, "eg cleared", X.esc_files("egcleared"), ".context_updates.refute_route"))
+    ck("eg cleared: nothing stray in the checkout", "0", count("^refute_", run(["git", "-C", str(X.wt), "status", "--porcelain"]).out))
+
+
+def test_ralph_escalation_gate_failed_clears(ck, tmp_path):
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-failed-clears")
+    W = lambda k, r: ctx(lastjson(r.out), k)
+
+    def setup(rulings):
+        X.fresh()
+        mkreadok(X.T, ESV)
+        X.survivors([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check")], [D_FIX])
+        X.run_prep()
+        X.held_state()
+        X.esc_result(*rulings)
+
+    # Each clear fails its check and becomes an uphold with the reason (C4).
+    for label, ruling, other, check in (
+        ("a path that does not exist", esc_ruling("c1", "clear", "met", "src/gone.py:12 shows the raise"), [], "src/gone.py is not a file in the checkout"),
+        ("a line past the file's end", esc_ruling("c1", "clear", "met", "src/math.py:99 shows the raise"), [], "src/math.py has no line 99"),
+        ("line zero", esc_ruling("c1", "clear", "met", "src/math.py:0"), [], "src/math.py has no line 0"),
+        ("a path with ..", esc_ruling("c1", "clear", "met", "../tests/test_math.py:1"), [], "../tests/test_math.py may not contain .."),
+        ("no path and no command", esc_ruling("c1", "clear", "met", "the code plainly rejects it"), [], "no path:N in the evidence"),
+        ("a backticked command outside the read-only set", esc_ruling("c1", "clear", "met", "`rm -rf src` cleans it up"), [], "no path:N in the evidence"),
+        ("a backticked git show is not in the set", esc_ruling("c1", "clear", "met", "`git show HEAD:src/math.py` has it"), [], "no path:N in the evidence"),
+        ("a word that only starts like grep", esc_ruling("c1", "clear", "met", "`grepping src/math.py` finds it"), [], "no path:N in the evidence"),
+        ("met on a defect", esc_ruling("d1", "clear", "met", "src/lib.rs:2"), [esc_ruling("c1", "uphold", "none", "it stands")], "met clears a criterion only"),
+        ("wrong on a criterion", esc_ruling("c1", "clear", "wrong", "src/math.py:2"), [], "wrong clears a defect only"),
+        ("a clear with ground none", esc_ruling("c1", "clear", "none", "src/math.py:2"), [], "a clear needs a ground other than none"),
+        ("pre_existing with no origin/main citation", esc_ruling("c1", "clear", "pre_existing", "src/math.py:2"), [], "no origin/main path:N in the evidence"),
+        ("pre_existing on a path origin/main lacks", esc_ruling("c1", "clear", "pre_existing", "origin/main:src/gone.py:3"), [], "origin/main:src/gone.py is not a file"),
+        ("pre_existing on a directory", esc_ruling("c1", "clear", "pre_existing", "origin/main:src:1"), [], "origin/main:src is not a file"),
+        ("pre_existing past the end", esc_ruling("c1", "clear", "pre_existing", "origin/main:src/math.py:99"), [], "origin/main:src/math.py has no line 99"),
+        ("pre_existing with ..", esc_ruling("c1", "clear", "pre_existing", "origin/main:../x:1"), [], "../x may not contain .."),
+    ):
+        setup([ruling] + other)
+        r = X.run_egate()
+        ck(f"egf ({label}): exit 0", "0", r.rc)
+        ck(f"egf ({label}): outcome upheld", "upheld", W("refute_escalation", r))
+        ck(f"egf ({label}): nothing cleared", "0", W("refute_escalation_cleared", r))
+        ck(f"egf ({label}): the clear is an uphold with the reason", f"uphold|{check}", X.checked(f'.[] | select(.id == "{ruling["id"]}") | [.ruling, .check] | join("|")'))
+        ck(f"egf ({label}): the ground and evidence are kept for the report", f'{ruling["ground"]}|{ruling["evidence"]}', X.checked(f'.[] | select(.id == "{ruling["id"]}") | [.ground, .evidence] | join("|")'))
+        ck(f"egf ({label}): verdict and route stay", "fail|hold", verdict_of(X) + "|" + cat(X.T / "refute_route"))
+        ck(f"egf ({label}): the reason is untouched", "1", "1" if cat(X.T / "review/refute_reason.txt").startswith("The refuter could not confirm the work is done: not_met: the parser rejects a bad token.") else "0")
+        ck(f"egf ({label}): one entry per held item", "2", X.checked("length"))
+
+    # A clear beside a good path holds, whatever else the evidence says.
+    setup([esc_ruling("c1", "clear", "met", "src/math.py:2 has it, though `rm -rf src` was suggested")])
+    X.run_egate()
+    ck("egf: a good path:N holds", "clear|ok", X.checked('.[0] | [.ruling, .check] | join("|")'))
+    setup([esc_ruling("c1", "clear", "met", "`grep -c def tests/test_math.py` prints 1, and src/gone.py:3 is gone")])
+    X.run_egate()
+    ck("egf: a read-only command holds when the path token does not", "clear|ok", X.checked('.[0] | [.ruling, .check] | join("|")'))
+    for cmd in ("wc -l src/math.py", "test -f src/math.py", "git grep def src"):
+        setup([esc_ruling("c1", "clear", "met", f"`{cmd}` answers it")])
+        X.run_egate()
+        ck(f"egf: {cmd.split()[0]} or its pair is in the read-only set", "clear|ok", X.checked('.[0] | [.ruling, .check] | join("|")'))
+
+
+
+def test_ralph_escalation_gate_never_runs_the_evidence(ck, tmp_path):
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-never-run")
+    X.fresh()
+    mkreadok(X.T, ESV)
+    X.survivors([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check")], [])
+    X.run_prep()
+    X.held_state()
+    for label, evidence, clears in (
+        ("a backticked touch", "`touch escalation-ran.txt` proves it", "uphold"),
+        ("a backticked touch beside a good path", "src/math.py:2 has it, and `touch escalation-ran.txt` proves it", "clear"),
+        ("a command substitution", "$(touch escalation-ran.txt) src/math.py:2", "clear"),
+        ("a backticked shell", "`sh -c 'touch escalation-ran.txt'`", "uphold"),
+    ):
+        rm(X.wt / "escalation-ran.txt")
+        X.esc_result(esc_ruling("c1", "clear", "met", evidence))
+        r = X.run_egate()
+        ck(f"egn ({label}): exit 0", "0", r.rc)
+        ck(f"egn ({label}): the command was not run", "absent", present(X.wt / "escalation-ran.txt"))
+        ck(f"egn ({label}): the ruling is as the path says", clears, X.checked(".[0].ruling"))
+
+
+def test_ralph_escalation_gate_outcomes(ck, tmp_path):
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-outcomes")
+    W = lambda k, r: ctx(lastjson(r.out), k)
+    verdict = lambda: cat(X.T / "review/refute_verdict")
+    route = lambda: cat(X.T / "refute_route")
+    reason = lambda: cat(X.T / "review/refute_reason.txt")
+
+    def setup(*rulings, visit=ESV, doc=None):
+        X.fresh()
+        mkreadok(X.T, ESV)
+        write(X.T / "refute_visits", "3\n")
+        X.survivors([esc_criterion("not_met", C_BAD, "src/math.py:2 has no check"),
+                     esc_criterion("unverifiable", "The screen looks right", "needs a browser"),
+                     esc_criterion("not_met", "grep -c def tests/test_math.py prints 1", "ci.sh does not run it"),
+                     esc_criterion("unverifiable", "git ls-files tests/test_old.py prints nothing", "unverifiable")],
+                    [D_FIX, {"file": "tests/test_old.py", "line": None, "scenario": R_SCN}])
+        X.run_prep()
+        X.held_state()
+        X.esc_result(*rulings, visit=visit, doc=doc)
+
+    UP = lambda i, e="": esc_ruling(i, "uphold", "none", e)
+
+    # partial: two clear, four stand; the reason lists only what stands.
+    setup(esc_ruling("c1", "clear", "met", "src/math.py:2"), esc_ruling("c3", "clear", "met", "`grep -c def tests/test_math.py` prints 1"),
+          UP("c2", "it is a UI criterion"), UP("c4"), UP("d1", "the function is wrong"), UP("d2", ""))
+    r = X.run_egate()
+    ck("ego partial: exit 0", "0", r.rc)
+    ck("ego partial: outcome", "partial", W("refute_escalation", r))
+    ck("ego partial: counts", "2|4", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    ck("ego partial: route key", "hold", W("refute_route", r))
+    ck("ego partial: verdict stays fail", "fail", verdict())
+    ck("ego partial: route file stays hold", "hold", route())
+    ck("ego partial: the reason keeps its opening words", "1", "1" if reason().startswith("The refuter could not confirm the work is done: ") else "0")
+    ck("ego partial: the reason names only the upheld, in refute_gate's format, with the count",
+       "The refuter could not confirm the work is done: unverifiable: The screen looks right; unverifiable: git ls-files tests/test_old.py prints nothing; defect at src/lib.rs:2: g() returns 1 for every input; defect at tests/test_old.py: " + R_SCN + " (2 cleared on escalation).",
+       reason())
+    ck("ego partial: four upheld entries, each with check ok", '["ok","ok","ok","ok"]', X.checked('[.[] | select(.ruling == "uphold") | .check] | tojson'))
+    ck("ego partial: the routing contract", "hold", routing_check(ck, "ego partial", X.esc_files("egopartial"), ".context_updates.refute_route"))
+    # Five items at most, as refute_gate writes them.
+    X.survivors([esc_criterion("not_met", f"criterion {i}", "x") for i in range(1, 8)], []); X.run_prep(); X.held_state()
+    X.esc_result(esc_ruling("c1", "clear", "met", "src/math.py:2"), *[UP(f"c{i}") for i in range(2, 8)])
+    X.run_egate()
+    ck("ego partial cap: five items", "The refuter could not confirm the work is done: not_met: criterion 2; not_met: criterion 3; not_met: criterion 4; not_met: criterion 5; not_met: criterion 6 (1 cleared on escalation).", reason())
+
+    # upheld: nothing clears; nothing beyond the checked file.
+    setup(*[UP(i, "it stands") for i in ("c1", "c2", "c3", "c4", "d1", "d2")])
+    r = X.run_egate()
+    ck("ego upheld: exit 0", "0", r.rc)
+    ck("ego upheld: outcome", "upheld", W("refute_escalation", r))
+    ck("ego upheld: counts", "0|6", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    ck("ego upheld: nothing beyond the checked file", "fail|hold|The refuter could not confirm the work is done: not_met: the parser rejects a bad token.", "|".join((verdict(), route(), reason())))
+    ck("ego upheld: the upheld evidence is kept", "it stands", X.checked(".[0].evidence"))
+
+    # Two different rulings for one id, and a held id with no ruling: both upheld.
+    X.survivors([esc_criterion("not_met", "one", "x"), esc_criterion("not_met", "two", "y"), esc_criterion("not_met", "three", "z")], [])
+    X.run_prep(); X.held_state()
+    X.esc_result(esc_ruling("c1", "clear", "met", "src/math.py:1"), esc_ruling("c1", "clear", "met", "src/math.py:2"),
+                 esc_ruling("c3", "clear", "met", "src/math.py:2"), esc_ruling("c3", "clear", "met", "src/math.py:2"),
+                 esc_ruling("c9", "clear", "met", "src/math.py:2"), esc_ruling("x{1}", "clear", "met", "src/math.py:2"))
+    r = X.run_egate()
+    ck("ego rulings: exit 0", "0", r.rc)
+    ck("ego rulings: outcome partial", "partial", W("refute_escalation", r))
+    ck("ego rulings: two rulings for one id are no single ruling", "uphold|no single ruling", X.checked('.[] | select(.id == "c1") | [.ruling, .check] | join("|")'))
+    ck("ego rulings: a held id with no ruling is upheld", "uphold|no single ruling", X.checked('.[] | select(.id == "c2") | [.ruling, .check] | join("|")'))
+    ck("ego rulings: the identical pair is one clear", "clear|ok", X.checked('.[] | select(.id == "c3") | [.ruling, .check] | join("|")'))
+    ck("ego rulings: counts", "1|2", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    ck("ego rulings: an unknown id is ignored", "3", X.checked("length"))
+    ck("ego rulings: one stderr line per unknown id, printably", "2", count("escalation gate: ignored a ruling on ", r.err))
+    ck("ego rulings: the odd id is not printed raw", "0", count("x{1}", r.err))
+    ck("ego rulings: no brace on stderr", "0", count("[{}]", r.err))
+
+    # invalid: a receipt with the wrong visit. Everything is upheld, nothing else moves.
+    setup(*[esc_ruling(i, "clear", "met", "src/math.py:2") for i in ("c1", "c2", "c3", "c4", "d1", "d2")], visit="nowhere")
+    r = X.run_egate()
+    ck("ego invalid: exit 0", "0", r.rc)
+    ck("ego invalid: outcome", "invalid", W("refute_escalation", r))
+    ck("ego invalid: counts", "0|6", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    ck("ego invalid: every item upheld with the check", '["uphold","uphold","uphold","uphold","uphold","uphold"]|["no valid escalation result","no valid escalation result","no valid escalation result","no valid escalation result","no valid escalation result","no valid escalation result"]', X.checked("[.[].ruling] | tojson") + "|" + X.checked("[.[].check] | tojson"))
+    ck("ego invalid: the held items are still listed", '["c1","c2","c3","c4","d1","d2"]', X.checked("[.[].id] | tojson"))
+    ck("ego invalid: verdict and reason untouched", "fail|The refuter could not confirm the work is done: not_met: the parser rejects a bad token.", "|".join((verdict(), reason())))
+    ck("ego invalid: route file and key hold", "hold|hold", route() + "|" + W("refute_route", r))
+    ck("ego invalid: the note", "1", count("escalation gate: invalid, 0 cleared and 6 upheld", r.err))
+    for label, kw in (
+        ("no stage.json", None), ("rulings not a list", {"doc": {"summary": "s", "rulings": "c1 clear", "_io": {"visit": ESV}}}),
+        ("a malformed result", {"doc": "{not json"}), ("a result without a receipt", {"doc": {"summary": "s", "rulings": [esc_ruling("c1", "clear", "met", "src/math.py:2")]}}),
+    ):
+        setup(*[esc_ruling(i, "clear", "met", "src/math.py:2") for i in ("c1", "c2", "c3", "c4", "d1", "d2")])
+        if label == "no stage.json":
+            rm(X.T / ".io/stage.json")
+            X.esc_result(*[esc_ruling(i, "clear", "met", "src/math.py:2") for i in ("c1", "c2", "c3", "c4", "d1", "d2")])
+        elif kw is not None:
+            X.esc_result(visit=None, **kw)
+        r = X.run_egate()
+        ck(f"ego invalid ({label}): exit 0 and invalid", "0|invalid", f"{r.rc}|{W('refute_escalation', r)}")
+        ck(f"ego invalid ({label}): everything upheld", "0|6", W("refute_escalation_cleared", r) + "|" + W("refute_escalation_upheld", r))
+    setup(); rm(X.T / "review/refute_escalation.json")
+    r = X.run_egate()
+    ck("ego invalid (no result): invalid", "invalid", W("refute_escalation", r))
+    write(X.T / "review/refute_held.json", "{broken\n")
+    r = X.run_egate()
+    ck("ego invalid (a malformed held list): invalid and an empty checked file", "invalid|[]", W("refute_escalation", r) + "|" + X.checked("tojson"))
+    rm(X.T / "review/refute_held.json")
+    r = X.run_egate()
+    ck("ego invalid (no held list): invalid and an empty checked file", "invalid|[]", W("refute_escalation", r) + "|" + X.checked("tojson"))
+    X.esc_result(esc_ruling("c1", "clear", "met", "src/math.py:2"))
+    write(X.T / "review/refute_held.json", '{"criteria": [], "defects": []}\n')
+    r = X.run_egate()
+    ck("ego empty held list: never cleared", "upheld|0|0|hold", "|".join((W("refute_escalation", r), W("refute_escalation_cleared", r), W("refute_escalation_upheld", r), W("refute_route", r))))
+
+
+def test_ralph_escalation_round(ck, tmp_path):
+    """One round in node order: refute_gate holds on round 3, the prep escalates, a fixture
+    escalation clears everything, the gate lifts the hold, and review_gate then routes as it
+    does after a Refuter pass on round 3: one blocking review error buys the extra pass."""
+    X = RalphEscalation(ck, tmp_path, "ralph-escalation-round")
+    W = lambda k, r: ctx(lastjson(r.out), k)
+    X.fresh()
+    r = X.chain([R_REQ, R_RS], visits="3", criteria=[{"criterion": C_BAD, "status": "not_met", "evidence": "src/math.py:2 has no check"}])
+    ck("round: the Refuter holds on round 3", "hold|fail", W("refute_route", r) + "|" + W("refute_verdict", r))
+    ck("round: the loop has not run out", "false", W("loop_exhausted", r))
+    ck("round: the reason is the Refuter's", "The refuter could not confirm the work is done: not_met: " + C_BAD + ".", cat(X.T / "review/refute_reason.txt"))
+    ck("round: no Task", "0", X.tasks("length"))
+    mkreadok(X.T, ESV)
+    r = X.run_prep()
+    ck("round: the prep escalates the round-3 hold", "true|3", W("refute_escalate", r) + "|" + X.held(".round"))
+    ck("round: one held criterion, no defect", "1|0", X.held(".criteria | length") + "|" + X.held(".defects | length"))
+    X.esc_result(esc_ruling("c1", "clear", "met", "src/math.py:2 rejects the bad token"))
+    r = X.run_egate()
+    ck("round: the gate clears it", "cleared|1|0", "|".join(W(k, r) for k in ("refute_escalation", "refute_escalation_cleared", "refute_escalation_upheld")))
+    ck("round: verdict, reason and route are a Refuter pass", "pass|absent|pass", "|".join((cat(X.T / "review/refute_verdict"), present(X.T / "review/refute_reason.txt"), cat(X.T / "refute_route"))))
+    # The reviews: one standards error on round 3 is the one extra review pass (2026-11-02).
+    std = jq_n('{decision:"findings",summary:"one",findings:[{id:"STD-001",severity:"error",message:"the retry never happens",files:["src/math.py"],line:1,suggestion:"do it"}]}')
+    spec = '{"decision":"approve","summary":"clean","findings":[],"risk":2}'
+    write(X.T / "review/standards.json", jq('._io={stage:"standards",visit:"v1"}', std, raw=False) + "\n")
+    write(X.T / "review/spec.json", jq('._io={stage:"spec",visit:"v2"}', spec, raw=False) + "\n")
+    r = sh(X.rgate, cwd=X.wt, stderr="keep")
+    j = lastjson(r.out)
+    ck("round: review_gate exit 0", "0", r.rc)
+    ck("round: the extra pass", "tasks", ctx(j, "review_route"))
+    ck("round: its id is rvx", "rvxs1", jq(".[0].id", file=X.T / "tasks.json"))
+    ck("round: pending", "pending", cat(X.T / "review_extra"))
+    ck("round: the checked file survives for the report", "1", X.checked('[.[] | select(.id == "c1" and .ruling == "clear")] | length | tostring'))

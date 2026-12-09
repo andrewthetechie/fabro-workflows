@@ -876,7 +876,10 @@ class Counts(unittest.TestCase):
             # local_standards, local_spec, local_review_gate replace pre_review_prep, pre_review
             # and pre_review_check: +1 node; +8 edges for the four, -5 for the three, and the
             # done edge from `pick` goes straight to final_merge again: net -4 on that half).
-            "ralph": (59, 155),
+            # 2026-12-08 (refuter-escalation 03): the hold's escalation -- refute_escalate_prep,
+            # refute_escalate and refute_escalate_gate, +3 nodes; refute_gate's hold edge splits
+            # in two (+1), and the three nodes carry five edges: 62 nodes, 161 edges.
+            "ralph": (62, 161),
             # ralph-v2 (ADR 0034, docs/plans/ralph-v2/05): ralph minus the fourth rung -- one
             # node and its four edges -- with v2's stylesheet and fallbacks. Task 07 adds the
             # Task plan: task_plan and task_plan_gate, and pick's split out of excerpts for

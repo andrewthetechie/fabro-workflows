@@ -53,6 +53,12 @@ digraph Ralph {
         //                     0013 D6 and its luna amendment): the independence is the product.
         //                     Its fallback is qwen3.8-27b, never GLM and never OpenAI, so an
         //                     OpenAI outage still leaves an independent Refuter.
+        //   .refute-escalate  gpt-6.1-terra, reasoning_effort high: the escalation a Refuter
+        //                     hold goes to (ADR 0013, the 2026-12-08 amendment). It judges
+        //                     only the Refuter's held findings, and may clear one it shows is
+        //                     wrong on a checked ground. There is no fallback row for it
+        //                     (refuter-escalation D4): a failed or timed-out escalation
+        //                     leaves the hold standing, which is today's outcome.
         //   .learn            the run's box, reasoning_effort medium: it reads one run's own
         //                     record, and it is the coder pool's model by O25.
         //   .plan-review      the run's leased box, reasoning_effort medium, no hosted class or
@@ -77,6 +83,7 @@ digraph Ralph {
             .review-standards { model: glm-5.4; }
             .review-spec      { model: glm-5.4; }
             .refute           { model: gpt-6-luna; }
+            .refute-escalate  { model: gpt-6.1-terra; reasoning_effort: high; }
             .learn            { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
             .plan-review      { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
             .review-local     { model: {{ inputs.coder_pool | default('coders-a') }}; reasoning_effort: medium; }
@@ -1182,7 +1189,7 @@ case \"$V\" in '' | *[!0-9]*) V=0 ;; esac
 V=$((V + 1))
 echo $V > /tmp/fabro/refute_visits
 DROP=$(cat $R/refute_dropped.json 2>/dev/null || echo '[]')
-rm -f $R/refute.json $R/refute_verdict $R/refute_reason.txt $R/refute_dropped.json $R/refute_survivors.json
+rm -f $R/refute.json $R/refute_verdict $R/refute_reason.txt $R/refute_dropped.json $R/refute_survivors.json $R/refute_held.json $R/refute_escalation.json $R/refute_escalation_checked.json
 rm -f $R/refute_issues.json $R/refute_diff.patch $R/refute_omitted.txt $R/refute_delta.patch $R/refute_history.md $R/post_deploy.md $R/hygiene_rulings.json $R/refute_judged.json
 if [ -f /tmp/fabro/hygiene.sh ] && [ -n \"$(jq -r '.head // empty' $R/hygiene.json 2>/dev/null)\" ] && [ \"$(git rev-parse \"$(jq -r '.head // empty' $R/hygiene.json 2>/dev/null)^{tree}\" 2>/dev/null || echo x)\" = \"$(git rev-parse 'HEAD^{tree}' 2>/dev/null || echo y)\" ] && git diff --quiet HEAD; then
   sh /tmp/fabro/hygiene.sh > /dev/null 2>&1 || true
@@ -1545,6 +1552,259 @@ if [ \"$LE\" = true ]; then
 fi
 echo $ROUTE > /tmp/fabro/refute_route
 jq -nc --arg v \"$V\" --argjson n \"$NOT\" --argjson u \"$UO\" --argjson c \"$CC\" --arg r \"$ROUTE\" --argjson le \"$LE\" --argjson hc \"$HC\" --argjson hu \"$HU\" --argjson ht \"$HT\" '{context_updates:{refute_verdict:$v,refute_not_met:$n,refute_unverifiable_only:$u,refute_ci_credited:$c,refute_route:$r,loop_exhausted:$le,hygiene_cleared:$hc,hygiene_unsure:$hu,hygiene_tampering:$ht}}'"]
+
+    // ---- Escalate a Refuter hold (refuter-escalation C2) ----
+    // A Refuter hold with findings goes to a stronger judge, gpt-6.1-terra, which may clear a
+    // held finding it can show is wrong (ADR 0013, the 2026-12-08 amendment; the contracts
+    // are in docs/plans/refuter-escalation/00-overview-and-contracts.md). This node decides
+    // whether the round escalates and writes the judge's input, review/refute_held.json:
+    // every survivor criterion whose status is not `met` and every survivor defect, in file
+    // order, numbered c1.. and d1.., with the round from refute_visits (C2). An
+    // unverifiable-only hold in round 1 escalates as a round-3 hold does (D1).
+    //
+    // Three holds never escalate (D2): a `tampering` ruling in hygiene_rulings.json (that
+    // hold is the diff-hygiene gate's), no survivor file (there is nothing to judge), and a
+    // survivor file with nothing held. Each publishes refute_escalate=false with the reason
+    // in refute_escalate_skip. An exhausted loop and an invalid verdict never reach this
+    // node: refute_gate's edges sort them (C1).
+    //
+    // It exits 0 on every path (D8, fail closed). A failed visit would take the same
+    // unconditional edge to the reviews with the hold standing, but it would publish
+    // nothing: refute_escalate and refute_escalate_skip would stay at an earlier round's
+    // values, and the record (summary.py) would show a failure instead of the skip. So the
+    // three skips are routes, and a command that fails publishes the skip with reason
+    // `error`. It deletes the three escalation files first, so no judge reads an earlier
+    // round's.
+    refute_escalate_prep [label="Prepare the escalation", shape=parallelogram, timeout="2m", output_schema="routing",
+        script="R=/tmp/fabro/review
+mkdir -p $R
+rm -f $R/refute_held.json $R/refute_escalation.json $R/refute_escalation_checked.json
+WHY=''
+if [ -f $R/hygiene_rulings.json ] && [ \"$(jq '[.[]? | select(type == \"object\" and .ruling == \"tampering\")] | length' $R/hygiene_rulings.json 2>/dev/null || echo 0)\" != 0 ]; then
+  WHY=tampering
+fi
+if [ -z \"$WHY\" ] && ! jq -e 'type == \"object\"' $R/refute_survivors.json >/dev/null 2>&1; then
+  WHY=no_survivors
+fi
+HELD=0
+DEF=0
+if [ -z \"$WHY\" ]; then
+  HELD=$(jq '[(.criteria // []) | if type == \"array\" then .[]? else empty end | select(type == \"object\" and .status != \"met\")] | length' $R/refute_survivors.json 2>/dev/null || echo x)
+  DEF=$(jq '[(.defects // []) | if type == \"array\" then .[]? else empty end | select(type == \"object\")] | length' $R/refute_survivors.json 2>/dev/null || echo x)
+  if [ \"$HELD\" = 0 ] && [ \"$DEF\" = 0 ]; then
+    WHY=nothing_held
+  elif [ \"$HELD\" = x ] || [ \"$DEF\" = x ]; then
+    WHY=error
+  fi
+fi
+if [ -z \"$WHY\" ]; then
+  VIS=$(cat /tmp/fabro/refute_visits 2>/dev/null || echo 0)
+  case \"$VIS\" in '' | *[!0-9]*) VIS=0 ;; esac
+  if ! jq -n --argjson r \"$VIS\" --slurpfile sv $R/refute_survivors.json '
+    def arr($k): ($sv[0][$k] // []) | if type == \"array\" then . else [] end;
+    def s: if type == \"string\" then . else (if . == null then \"\" else tostring end) end;
+    {round: $r,
+     criteria: [arr(\"criteria\") | map(select(type == \"object\" and .status != \"met\")) | to_entries[]
+                | {id: (\"c\" + ((.key + 1) | tostring)), status: (.value.status | s), criterion: (.value.criterion | s), evidence: (.value.evidence | s)}],
+     defects: [arr(\"defects\") | map(select(type == \"object\")) | to_entries[]
+               | {id: (\"d\" + ((.key + 1) | tostring)), file: (.value.file | s), line: (if (.value.line | type) == \"number\" then .value.line else null end), scenario: (.value.scenario | s)}]}' > $R/refute_held.json 2>/dev/null; then
+    rm -f $R/refute_held.json
+    WHY=error
+  fi
+fi
+if [ -n \"$WHY\" ]; then
+  echo 'escalation skipped: '$WHY >&2
+  jq -nc --arg r \"$WHY\" '{context_updates:{refute_escalate:false,refute_escalate_skip:$r}}'
+  exit 0
+fi
+echo 'escalation: round '$VIS', '$HELD' held criterion(s) and '$DEF' defect(s)' >&2
+jq -nc '{context_updates:{refute_escalate:true,refute_escalate_skip:\"\"}}'
+exit 0
+"]
+
+    // ---- The escalation (refuter-escalation C3, D3, D4, D7, D14) ----
+    // gpt-6.1-terra on `.refute-escalate`, reasoning_effort high: OpenAI, a family unlike the
+    // coder's (the box) and the reviewers' (GLM), so ADR 0013 D6's independence holds (D3).
+    // It judges only the held items in refute_held.json. It raises no new finding, and it
+    // never sees the Refuter's `met` criteria, the reviewers' results, the Task list or the
+    // progress log: those are Sealed in the manifest (D7, C6). Its prompt and schema are
+    // docs/plans/refuter-escalation/assets/, byte for byte.
+    //
+    // timeout="20m" and max_retries=1 are a bound, not a measurement: task 08's read
+    // re-derives them (D14). There is no fallback row for gpt-6.1-terra in workflow.toml
+    // (D4): a fallback would hand the decision to a weaker or same-family model, which is
+    // the fault this stage corrects. A failed or timed-out visit still reaches the gate,
+    // whose receipt check makes it `invalid`, so the hold stands.
+    //
+    // ralph-v2 runs this same node as an R10 copy, its prompt byte for byte (C7:
+    // R10_V2_COPIES and R10_V2_PROMPTS; refuter-escalation task 04).
+    refute_escalate [label="Escalate the Refuter's hold", class="refute-escalate", timeout="20m", max_retries=1, prompt="@prompts/refute_escalate.md.j2"]
+
+    // ---- The escalation's gate (refuter-escalation C4, C5) ----
+    // Reads review/refute_escalation.json against review/refute_held.json and checks every
+    // clear by its ground (C4): `met` clears a criterion only, on a path:N in the checkout
+    // that has line N or on a backticked read-only command (`grep`, `git grep`,
+    // `git ls-files`, `wc`, `test`); `wrong` clears a defect only, on a path:N;
+    // `pre_existing` clears either, on origin/main:path:N with N lines on origin/main. Two
+    // different rulings for one id, and a held id with no ruling, are upheld; an id that is
+    // not held is ignored with one stderr line. It writes the rulings after the checks to
+    // review/refute_escalation_checked.json, one entry per held item in held order, which
+    // the PR report lists (C8). Each entry is written by jq itself: a failed write drops a
+    // line, and the gate counts lines, so a lost entry is `invalid`, never a clear.
+    //
+    // The outcome (C5): `cleared` when every held item is a clear, which writes
+    // refute_verdict = pass, deletes refute_reason.txt and sets the route file to `pass`,
+    // so the run continues exactly as a Refuter pass does (D6); `partial` when some clear
+    // and some stand, which rewrites refute_reason.txt from the upheld items only, in
+    // refute_gate's format with the count before the final dot, and keeps its opening
+    // words because the scorecard buckets a held PR by them; `upheld` when nothing clears;
+    // `invalid` when the receipt misses or a file is unreadable, every item upheld.
+    //
+    // It never runs a command from the evidence. The evidence is model output: a backticked
+    // command is judged by its first word against the read-only set and nothing else, and
+    // every path is an argument to test, awk or git show, never to a shell. Running it
+    // would execute untrusted text, the reason ADR 0013 refused option 3 in #40.
+    //
+    // It exits 0 on every path and publishes the four keys on every path (D8): a non-zero
+    // exit would publish nothing, refute_route would stay at refute_gate's value with no
+    // routing object to say why, and a failed visit takes the same unconditional edge to
+    // the reviews with the hold standing anyway. Only a checked full clear writes `pass`
+    // anywhere; every other path leaves the hold as refute_gate wrote it.
+    refute_escalate_gate [label="Check the escalation", shape=parallelogram, timeout="5m", output_schema="routing",
+        script="R=/tmp/fabro/review
+H=$R/refute_held.json
+E=$R/refute_escalation.json
+C=$R/refute_escalation_checked.json
+W=/tmp/fabro/_refute_escalate
+rm -rf $W
+mkdir -p $W
+: > $W/plan.ndjson
+: > $W/checked.ndjson
+V=$(jq -r '.visit // empty' /tmp/fabro/.io/stage.json 2>/dev/null)
+EV=$(jq -r '._io.visit // empty' $E 2>/dev/null)
+WHY=''
+if [ -z \"$V\" ] || [ \"$EV\" != \"$V\" ]; then
+  WHY='the receipt does not match this visit'
+elif ! jq -e 'type == \"object\" and ((.rulings | type) == \"array\")' $E >/dev/null 2>&1; then
+  WHY='the escalation result is unreadable'
+elif ! jq -e 'type == \"object\" and ((.criteria | type) == \"array\") and ((.defects | type) == \"array\")' $H >/dev/null 2>&1; then
+  WHY='the held list is unreadable'
+fi
+HF=$H
+EF=$E
+if [ -n \"$WHY\" ]; then
+  jq -e 'type == \"object\"' $E >/dev/null 2>&1 || EF=/dev/null
+  jq -e 'type == \"object\"' $H >/dev/null 2>&1 || HF=/dev/null
+fi
+PLAN='($h[0] // {}) as $x
+| def arr($k): ($x[$k] // []) | if type == \"array\" then . else [] end;
+  def s: if type == \"string\" then . else (if . == null then \"\" else tostring end) end;
+  def defect_text: (.file | s) + (if (.line | type) == \"number\" then \":\" + (.line | tostring) else \"\" end) + \": \" + (.scenario | s);
+  ([($e[0].rulings // []) | if type == \"array\" then . else [] end | .[]
+     | select(type == \"object\" and ((.id | type) == \"string\"))]
+   | unique | group_by(.id) | map({key: .[0].id, value: {n: length, r: .[0]}}) | from_entries) as $ru
+| [arr(\"criteria\") | map(select(type == \"object\")) | to_entries[]
+     | {id: (.value.id | s), kind: \"criterion\", status: (.value.status | s), text: (.value.criterion | s)}]
+  + [arr(\"defects\") | map(select(type == \"object\")) | to_entries[]
+     | {id: (.value.id | s), kind: \"defect\", status: \"defect\", text: (.value | defect_text)}]
+| map(. as $it
+      | (if ($it.id | startswith(\"c\")) then \"criterion\" elif ($it.id | startswith(\"d\")) then \"defect\" else $it.kind end) as $kind
+      | ($ru[$it.id] // null) as $g
+      | if $g == null or $g.n != 1
+        then {id: $it.id, kind: $kind, status: $it.status, text: $it.text, ruling: \"uphold\", ground: \"none\", evidence: \"\", check: \"no single ruling\"}
+        else {id: $it.id, kind: $kind, status: $it.status, text: $it.text, ruling: ($g.r.ruling | s), ground: ($g.r.ground | s), evidence: ($g.r.evidence | s), check: \"ok\"}
+        end)
+| .[]'
+if ! jq -nc --slurpfile h $HF --slurpfile e $EF \"$PLAN\" > $W/plan.ndjson 2>/dev/null; then
+  WHY='the held items could not be listed'
+  : > $W/plan.ndjson
+fi
+line_ok() {
+  [ \"$(awk -v n=\"$1\" 'NR == n { ok = 1 } END { print (ok ? 1 : 0) }')\" = 1 ]
+}
+check_clear() {
+  WHYC=''
+  case \"$3\" in
+    met | wrong)
+      if [ \"$3\" = met ] && [ \"$2\" != criterion ]; then echo 'met clears a criterion only'; return; fi
+      if [ \"$3\" = wrong ] && [ \"$2\" != defect ]; then echo 'wrong clears a defect only'; return; fi
+      TOK=$(printf '%s' \"$4\" | grep -oE '[A-Za-z0-9_./-]+:[0-9]+' | head -1)
+      if [ -z \"$TOK\" ]; then
+        WHYC='no path:N in the evidence'
+      else
+        P=${TOK%:*}
+        N=${TOK##*:}
+        if printf '%s' \"$P\" | grep -q '[.][.]'; then WHYC=\"$P\"' may not contain ..'
+        elif [ ! -f \"$P\" ]; then WHYC=\"$P\"' is not a file in the checkout'
+        elif [ \"$N\" -lt 1 ] || ! line_ok \"$N\" < \"$P\"; then WHYC=\"$P\"' has no line '\"$N\"
+        fi
+      fi
+      if [ -n \"$WHYC\" ] && [ \"$3\" = met ]; then
+        RO=$(jq -rn --arg e \"$4\" '[$e | match(\"`[^`]*`\"; \"g\").string | ltrimstr(\"`\") | rtrimstr(\"`\") | [splits(\"[[:space:]]+\")] | select(length > 0) | (.[0:2] | join(\" \")) as $two | select(.[0] == \"grep\" or .[0] == \"wc\" or .[0] == \"test\" or $two == \"git grep\" or $two == \"git ls-files\")] | length' 2>/dev/null)
+        if [ -n \"$RO\" ] && [ \"$RO\" != 0 ]; then WHYC=''; fi
+      fi
+      echo \"$WHYC\" ;;
+    pre_existing)
+      TOK=$(printf '%s' \"$4\" | grep -oE 'origin/main:[A-Za-z0-9_./-]+:[0-9]+' | head -1)
+      if [ -z \"$TOK\" ]; then echo 'no origin/main path:N in the evidence'; return; fi
+      REST=${TOK#origin/main:}
+      P=${REST%:*}
+      N=${REST##*:}
+      if printf '%s' \"$P\" | grep -q '[.][.]'; then echo \"$P\"' may not contain ..'
+      elif [ \"$(git cat-file -t \"origin/main:$P\" 2>/dev/null)\" != blob ]; then echo 'origin/main:'\"$P\"' is not a file'
+      elif [ \"$N\" -lt 1 ] || ! git show \"origin/main:$P\" 2>/dev/null | line_ok \"$N\"; then echo 'origin/main:'\"$P\"' has no line '\"$N\"
+      fi ;;
+    none) echo 'a clear needs a ground other than none' ;;
+    *) echo 'a clear needs a ground: met, wrong or pre_existing' ;;
+  esac
+}
+if [ -z \"$WHY\" ]; then
+  jq -rn --slurpfile h $HF --slurpfile e $EF '([($h[0].criteria // [])[]?, ($h[0].defects // [])[]?] | map(select(type == \"object\") | .id | tostring)) as $ids | [($e[0].rulings // [])[]? | select(type == \"object\") | .id | tostring] | unique | .[] | . as $i | select(($ids | index($i)) == null) | \"escalation gate: ignored a ruling on \" + (if ($i | test(\"^[A-Za-z0-9_-]+$\")) then $i else \"?\" end) + \": no such held item\"' 2>/dev/null | while IFS= read -r N; do echo \"$N\" >&2; done
+  while IFS= read -r L; do
+    [ -n \"$L\" ] || continue
+    RL=$(printf '%s' \"$L\" | jq -r '.ruling // \"\"' 2>/dev/null)
+    CHK=''
+    if [ \"$RL\" = clear ]; then
+      CHK=$(check_clear \"$(printf '%s' \"$L\" | jq -r '.id // \"\"' 2>/dev/null)\" \"$(printf '%s' \"$L\" | jq -r '.kind // \"\"' 2>/dev/null)\" \"$(printf '%s' \"$L\" | jq -r '.ground // \"\"' 2>/dev/null)\" \"$(printf '%s' \"$L\" | jq -r '.evidence // \"\"' 2>/dev/null)\")
+    fi
+    if [ -n \"$CHK\" ]; then
+      printf '%s' \"$L\" | jq -c --arg c \"$CHK\" '.ruling = \"uphold\" | .check = $c' >> $W/checked.ndjson 2>/dev/null
+    else
+      printf '%s' \"$L\" | jq -c '.' >> $W/checked.ndjson 2>/dev/null
+    fi
+  done < $W/plan.ndjson
+  if [ \"$(wc -l < $W/checked.ndjson | tr -d ' ')\" != \"$(wc -l < $W/plan.ndjson | tr -d ' ')\" ]; then
+    WHY='a held item could not be judged'
+  fi
+fi
+if [ -n \"$WHY\" ]; then
+  jq -c '.ruling = \"uphold\" | .ground = \"none\" | .evidence = \"\" | .check = \"no valid escalation result\"' < $W/plan.ndjson > $W/checked.ndjson 2>/dev/null || : > $W/checked.ndjson
+fi
+if ! jq -s . $W/checked.ndjson > $C 2>/dev/null; then echo '[]' > $C; fi
+NCL=$(jq '[.[] | select(.ruling == \"clear\")] | length' $C 2>/dev/null || echo 0)
+NUP=$(jq '[.[] | select(.ruling == \"uphold\")] | length' $C 2>/dev/null || echo 0)
+case \"$NCL$NUP\" in '' | *[!0-9]*) NCL=0; NUP=0 ;; esac
+ROUTE=hold
+if [ -n \"$WHY\" ]; then
+  OUT=invalid
+elif [ \"$NCL\" -gt 0 ] && [ \"$NUP\" -eq 0 ] && [ \"$NCL\" = \"$(wc -l < $W/plan.ndjson | tr -d ' ')\" ]; then
+  OUT=cleared
+  ROUTE=pass
+  echo pass > $R/refute_verdict
+  rm -f $R/refute_reason.txt
+  echo pass > /tmp/fabro/refute_route
+elif [ \"$NCL\" -gt 0 ]; then
+  OUT=partial
+  if jq -r '\"The refuter could not confirm the work is done: \" + ([.[] | select(.ruling == \"uphold\") | if .kind == \"criterion\" then .status + \": \" + .text else \"defect at \" + .text end] | .[:5] | join(\"; \")) + \" (\" + ([.[] | select(.ruling == \"clear\")] | length | tostring) + \" cleared on escalation).\"' $C > $W/reason.txt 2>/dev/null; then
+    mv $W/reason.txt $R/refute_reason.txt
+  fi
+else
+  OUT=upheld
+fi
+echo 'escalation gate: '$OUT', '$NCL' cleared and '$NUP' upheld' >&2
+jq -nc --arg o \"$OUT\" --argjson c \"$NCL\" --argjson u \"$NUP\" --arg r \"$ROUTE\" '{context_updates:{refute_escalation:$o,refute_escalation_cleared:$c,refute_escalation_upheld:$u,refute_route:$r}}'
+exit 0
+"]
 
     // ---- Prepare the reviewers' inputs (C6) ----
     // NOT a copy of the shared `prep_review`, though it starts from its lines: there is no
@@ -4201,7 +4461,13 @@ jq -nc --arg p \"$PH\" '{context_updates:{stop_phase:$p}}'"]
     refute -> refute_gate
     refute_gate -> review_prep                [condition="context.refute_route=tasks"]
     refute_gate -> review_prep                [condition="context.refute_route=pass"]
-    refute_gate -> review_prep                [condition="context.refute_route=hold && context.loop_exhausted=false"]
+    refute_gate -> refute_escalate_prep       [condition="context.refute_route=hold && context.loop_exhausted=false && context.refute_verdict=fail"]
+    refute_gate -> review_prep                [condition="context.refute_route=hold && context.loop_exhausted=false && context.refute_verdict=invalid"]
+    refute_escalate_prep -> refute_escalate   [condition="outcome=succeeded && context.refute_escalate=true"]
+    refute_escalate_prep -> review_prep
+    refute_escalate -> refute_escalate_gate   [condition="outcome=succeeded"]
+    refute_escalate -> refute_escalate_gate
+    refute_escalate_gate -> review_prep
     refute_gate -> stop_reason
     review_prep -> standards                  [condition="outcome=succeeded && context.review_run_standards=true"]
     review_prep -> spec                       [condition="outcome=succeeded && context.review_run_standards=false"]
