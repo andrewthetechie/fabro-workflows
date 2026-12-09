@@ -48,6 +48,7 @@ locations instead.
 | `fabro-fire-ralph.sh` | The same escape hatch for the `ralph` workflow (ADR 0029 O23): fire exactly one issue through `workflows/ralph/workflow.fabro`, with the run labelled `workflow: ralph`. `WORKFLOW=ralph-v2` fires the trial package instead, with the entrypoint and the `workflow` label swapped (ADR 0034) — the same script, no second copy. It is `fabro-fire-backlog.sh` with the entrypoint, the labels and the usage text changed, and it prefers a `ralph-<repo>` automation row for the environment while falling back to `backlog-<repo>`'s, because both target repositories need the same image. `DRY_RUN=1` by default. A hand fire has no lease, so it is absent from the scorecard by construction: use it for the four-run shakedown and when the scheduler is down, not for trial volume. |
 
 | `fabro-automation-schedule.sh` | Turns one automation's `schedule` triggers on or off — the switch behind draft 13's cutover, which left the four `backlog-<repo>` schedules off so the coder scheduler is the only producer of `backlog` runs. `GET` + full-body `PUT` with `If-Match`, because fabro has no `PATCH` on an automation; only `schedule` triggers are written, so `api:manual` keeps working. Idempotent, `DRY_RUN=1` by default. |
+| `fabro-environment-jobs.sh` | Writes each environment's `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` from its `resources.cpu`, so `cargo` and `cargo nextest` stop sizing their parallelism from `nproc` — which reports the **host's** cores inside a quota-capped sandbox (16 inside 2, #117). `GET` + full-body `PUT` with `If-Match`, because fabro has no `PATCH` on an environment; only `env` is written. Idempotent, `DRY_RUN=1` by default. Re-run after any `resources.cpu` change. |
 | `README.md` | This file — bring-up, install, and replication steps. |
 
 **Not here, deliberately:** `fire-pr-review.sh` is tracked at
@@ -168,7 +169,9 @@ Checked on 2026-09-18, because the list below had drifted from the host:
    `environment_id` to detect drift, and an automation pointing at an environment
    that does not exist fails at run admission. **Do this after step 5**, because
    each environment names a profile image tag. Verify with
-   `GET /api/v1/environments`.
+   `GET /api/v1/environments`, then run `./ops/fabro-environment-jobs.sh` (`DRY_RUN=1`
+   prints the PUTs; `DRY_RUN=0` writes them), which sets each environment's
+   `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` from its `resources.cpu`.
 7. **Automations** — `FABRO_API_URL=http://<HOST>:32276/api/v1 \
    FABRO_DEV_TOKEN=<dev token> ./provision-server-state.sh`. This creates the forty-two
    automations, seven per repository. `FABRO_API_URL` includes the `/api/v1` prefix;
@@ -213,6 +216,16 @@ settings.toml only *selects* one; it does not define any.
 | `ts` | `fabro-ts:local` | 2 | 4GB | womens-fantasy-sports |
 | `rust-node` | `fabro-rust-node:local` | 4 | 8GB | writers-app, flakeradar |
 | `rust-game` | `fabro-rust-game:local` | 8 | 12GB | space-game |
+
+`resources.cpu` is a CFS **quota**, and Docker's quota does not mask the affinity mask,
+so `nproc` inside a sandbox prints the host's cores whatever the cap is. Every toolchain
+that sizes itself from `nproc` therefore asks for several times the CPUs it can be
+granted. `fabro-environment-jobs.sh` puts the answer beside the number it has to equal:
+it writes `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` into the environment's `env` from
+that environment's `resources.cpu`. Two values, one rule — nothing enforces the pair, so
+re-run the script after changing `resources.cpu` (#116 raises `python-node` to 4) and
+after creating an environment. A sandbox passes its `env` to every process in it, so the
+agent's shell and the `run_tests`/`task_check` commands inherit it.
 
 The images are rebuilt nightly rather than being static artefacts, because their
 value is a dependency cache warmed from each repository's current lockfiles. Add
