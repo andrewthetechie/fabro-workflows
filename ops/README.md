@@ -163,8 +163,8 @@ Checked on 2026-09-18, because the list below had drifted from the host:
    gates each image on an offline cache check plus a live run of the repository's
    `.fabro/setup.sh`. Two of the four carry a PostgreSQL server; see
    `profile-images/README.md`. Install the nightly rebuild cron at the same time.
-6. **Environments** — create the five (`default`, `python`, `python-node`, `ts`,
-   `rust-node`) with `POST /api/v1/environments`, matching the table below. Nothing
+6. **Environments** — create the six (`default`, `python`, `python-node`, `ts`,
+   `rust-node`, `rust-game`) with `POST /api/v1/environments`, matching the table below. Nothing
    in this repo provisions them: `provision-server-state.sh` only reads
    `environment_id` to detect drift, and an automation pointing at an environment
    that does not exist fails at run admission. **Do this after step 5**, because
@@ -212,10 +212,16 @@ settings.toml only *selects* one; it does not define any.
 |---|---|---|---|---|
 | `default` | `buildpack-deps:noble` | 2 | 4GB | — |
 | `python` | `fabro-python:local` | 2 | 4GB | jelly-swipe |
-| `python-node` | `fabro-python-node:local` | 2 | 4GB | lawncare-saas |
+| `python-node` | `fabro-python-node:local` | 4 | 8GB | lawncare-saas |
 | `ts` | `fabro-ts:local` | 2 | 4GB | womens-fantasy-sports |
 | `rust-node` | `fabro-rust-node:local` | 4 | 8GB | writers-app, flakeradar |
 | `rust-game` | `fabro-rust-game:local` | 8 | 12GB | space-game |
+
+The environments that carry a Rust workspace — `python-node` (lawncare-saas),
+`rust-node` (writers-app, flakeradar) and `rust-game` (space-game) — run at 4 CPU /
+8GB or more, because a cold cargo build has to finish inside validate's 20-minute
+timeout. A repository that gains a Rust crate needs its environment's budget
+raised to match before the next run, not after the first throttled build.
 
 `resources.cpu` is a CFS **quota**, and Docker's quota does not mask the affinity mask,
 so `nproc` inside a sandbox prints the host's cores whatever the cap is. Every toolchain
