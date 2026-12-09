@@ -1902,6 +1902,7 @@ def _history_cursor(value: str | None) -> tuple[str, str] | None:
 SUMMARY_JSON_COLUMNS = frozenset({
     "path",
     "refute",
+    "refute_escalation",
     "first_edit_ms",
     "dispositions",
     "task_validations",

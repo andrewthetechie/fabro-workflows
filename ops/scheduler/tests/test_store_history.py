@@ -436,6 +436,70 @@ def test_refute_row_round_trips_the_new_field_keys(tmp_path):
         store.close()
 
 
+
+def test_the_escalation_column_round_trips_and_an_old_null_row_reads_back_empty(store):
+    """refuter-escalation C9: a summarized run stores its escalation rows as one JSON array,
+    `[]` for a run with no escalation visit, and `run_detail` reads them back as the history
+    API publishes them. A row written before the column existed has NULL there and reads
+    back as absent: never an error, and never a fabricated visit."""
+    import json
+    from collections import Counter
+
+    from fabro_scheduler.app import _summary_payload
+    from fabro_scheduler.summary import RefuteEscalation, RunSummary
+
+    for run_id in ("ESC", "NONE", "OLD"):
+        _acquire(store, run_id=run_id)
+        store.archive_and_release_lease(
+            run_id, RunOutcome(kind="succeeded", finished_at=FINISHED)
+        )
+    for run_id, passes in (
+        ("ESC", [RefuteEscalation("upheld", 0, 1), RefuteEscalation("cleared", 2, 0)]),
+        ("NONE", []),
+    ):
+        store.save_run_summary(
+            RunSummary(run_id=run_id, stages={}, failovers=Counter(), path=[],
+                       terminal_node="x", refute=[], events=1, refute_escalation=passes)
+        )
+    # What the collector wrote before the escalation: no such column in its INSERT.
+    store._conn.execute(
+        "INSERT INTO run_summary (run_id, status, summarized_at, terminal_node, refute)"
+        " VALUES ('OLD', 'ok', ?, 'x', '[]')",
+        (FINISHED.isoformat(),),
+    )
+    store._conn.commit()
+
+    def column(run_id: str):
+        return store._conn.execute(
+            "SELECT refute_escalation FROM run_summary WHERE run_id = ?", (run_id,)
+        ).fetchone()["refute_escalation"]
+
+    assert json.loads(column("ESC")) == [
+        {"outcome": "upheld", "cleared": 0, "upheld": 1},
+        {"outcome": "cleared", "cleared": 2, "upheld": 0},
+    ]
+    assert json.loads(column("NONE")) == []
+    assert column("OLD") is None
+    # The history API's payload: parsed when JSON, null when NULL.
+    assert _summary_payload(store.run_detail("ESC")[1])["refute_escalation"] == [
+        {"outcome": "upheld", "cleared": 0, "upheld": 1},
+        {"outcome": "cleared", "cleared": 2, "upheld": 0},
+    ]
+    assert _summary_payload(store.run_detail("NONE")[1])["refute_escalation"] == []
+    assert _summary_payload(store.run_detail("OLD")[1])["refute_escalation"] is None
+
+
+def test_a_database_from_before_the_column_gains_it_on_open(tmp_path):
+    """The column is in `ADDED_COLUMNS`, so an existing database is ALTERed on open and the
+    collector's next upsert of an old run writes it."""
+    store = Store(tmp_path / "scheduler.db")
+    try:
+        columns = {row["name"] for row in store._conn.execute("PRAGMA table_info(run_summary)")}
+        assert "refute_escalation" in columns
+    finally:
+        store.close()
+
+
 def test_refute_row_round_trips_the_hygiene_rulings_and_an_old_row_still_loads(store):
     """#92: a stored pass carries `hygiene_cleared`, `hygiene_unsure` and `hygiene_tampering`
     beside the #40 keys, NULL on a pass whose gate published none. The column stays TEXT, so

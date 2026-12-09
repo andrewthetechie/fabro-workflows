@@ -53,6 +53,7 @@
     "verdict": "pass"
    }
   ],
+  "refute_escalation": null,
   "run_id": "01J9Z8Y7X6W5V4T3S2R1Q0P9N0",
   "status": "ok",
   "summarized_at": "2026-11-29T06:13:33.035467+00:00",

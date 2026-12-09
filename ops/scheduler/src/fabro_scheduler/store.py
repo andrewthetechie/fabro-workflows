@@ -331,7 +331,12 @@ CREATE TABLE IF NOT EXISTS run_summary (
   plan_uncovered INTEGER,
   -- How many of those uncovered criteria a Refuter visit ruled not_met. NULL whenever
   -- plan_uncovered is NULL or -1.
-  plan_uncovered_not_met INTEGER
+  plan_uncovered_not_met INTEGER,
+  -- The Refuter hold's escalation (refuter-escalation, C9): a JSON array, in order, of
+  -- {outcome, cleared, upheld}, one entry per refute_escalate_gate visit that published an
+  -- outcome (ralph and ralph-v2 only). NULL on a run summarized before the escalation
+  -- existed; [] on a run that had none, which the scorecard reads the same way.
+  refute_escalation TEXT
 );
 
 -- One row per Task review round of a `ralph-v2` run (ralph-v2 11, C5 step 9): the thirteen
@@ -579,6 +584,10 @@ ADDED_COLUMNS = {
         # gate published it, or with no ready plan; -1 is "not measured by the gate".
         "plan_uncovered": "plan_uncovered INTEGER",
         "plan_uncovered_not_met": "plan_uncovered_not_met INTEGER",
+        # The Refuter hold's escalation (refuter-escalation, C9): a JSON array of
+        # {outcome, cleared, upheld} per refute_escalate_gate visit. NULL on a run
+        # summarized before the escalation existed, which is every row older than it.
+        "refute_escalation": "refute_escalation TEXT",
     },
 }
 
@@ -2039,8 +2048,8 @@ class Store:
                 " task_validations, task_validation_unchecked, task_validation_untested,"
                 " final_routes, post_iterations, loop_exhausted, task_sources,"
                 " pre_review_arm, pre_review_verdict, first_round, task_plans, plan_uncovered,"
-                " plan_uncovered_not_met)"
-                " VALUES (?, 'ok', 1, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                " plan_uncovered_not_met, refute_escalation)"
+                " VALUES (?, 'ok', 1, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(run_id) DO UPDATE SET status = 'ok',"
                 "  attempts = run_summary.attempts + 1, summarized_at = excluded.summarized_at,"
                 "  terminal_node = excluded.terminal_node, path = excluded.path,"
@@ -2058,7 +2067,8 @@ class Store:
                 "  first_round = excluded.first_round,"
                 "  task_plans = excluded.task_plans,"
                 "  plan_uncovered = excluded.plan_uncovered,"
-                "  plan_uncovered_not_met = excluded.plan_uncovered_not_met",
+                "  plan_uncovered_not_met = excluded.plan_uncovered_not_met,"
+                "  refute_escalation = excluded.refute_escalation",
                 (
                     summary.run_id,
                     stamp,
@@ -2088,6 +2098,9 @@ class Store:
                     ),
                     summary.plan_uncovered,
                     summary.plan_uncovered_not_met,
+                    # [] for a run with no escalation visit, NULL never: the column is
+                    # NULL only on a row written before it existed.
+                    json.dumps([asdict(pass_) for pass_ in summary.refute_escalation]),
                 ),
             )
             self._conn.executemany(

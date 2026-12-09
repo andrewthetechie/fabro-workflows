@@ -26,10 +26,11 @@ const SEE: &str = "the raw run history recipe";
 /// C10 step 1: the fields of a `status: "ok"` summary the result carries, in
 /// the order they render. (`status` and `terminal_node` are never dropped;
 /// the rest leave in the cap order below.)
-const SUMMARY_FIELDS: [&str; 13] = [
+const SUMMARY_FIELDS: [&str; 14] = [
     "status",
     "terminal_node",
     "refute",
+    "refute_escalation",
     "task_validations",
     "dispositions",
     "final_routes",
@@ -44,13 +45,16 @@ const SUMMARY_FIELDS: [&str; 13] = [
 
 /// C10 step 1's cap order, dropped first to last. `task_reviews` is top-level;
 /// the rest are the summary's own fields (C8's one order across both levels).
-const DROP_ORDER: [&str; 7] = [
+const DROP_ORDER: [&str; 8] = [
     "task_reviews",
     "task_plans",
     "task_validations",
     "first_round",
     "dispositions",
     "final_routes",
+    // The escalation's record leaves just before the Refuter's own verdicts do
+    // (refuter-escalation C9): the verdicts are the older, more compared column.
+    "refute_escalation",
     "refute",
 ];
 
@@ -255,6 +259,7 @@ fn summary_fields(summary: &Summary) -> Vec<(String, Value)> {
             "status" => json!(summary.status),
             "terminal_node" => json!(summary.terminal_node),
             "refute" => json!(summary.refute),
+            "refute_escalation" => json!(summary.refute_escalation),
             "task_validations" => json!(summary.task_validations),
             "dispositions" => json!(summary.dispositions),
             "final_routes" => json!(summary.final_routes),
@@ -426,6 +431,9 @@ mod tests {
         assert_eq!(summary["status"], json!("ok"));
         assert_eq!(summary["terminal_node"], json!("open_pr"));
         assert_eq!(summary["refute"][0]["verdict"], json!("pass"));
+        // The recorded run predates the escalation: its column is NULL, and C8 passes
+        // a NULL through rather than inventing an empty list (refuter-escalation C9).
+        assert_eq!(summary["refute_escalation"], json!(null));
         assert_eq!(summary["task_plans"]["edges"], json!(0));
         assert_eq!(summary["loop_exhausted"], json!(0), "the 0/1 int passes through");
         for name in SUMMARY_FIELDS {
@@ -474,6 +482,48 @@ mod tests {
         assert_eq!(value["summary"]["status"], json!("error"));
         assert_eq!(value["summary"]["error"], json!("events page 3 timed out"));
         assert_eq!(value["task_reviews"].as_array().expect("reviews").len(), 1);
+    }
+
+    /// refuter-escalation C9: a summarized run that escalated carries one entry per
+    /// `refute_escalate_gate` visit, in order, with its outcome and counts; a run with
+    /// none carries `[]`, which is what the scheduler stores for it.
+    #[test]
+    fn the_escalation_record_renders_in_order_or_as_an_empty_list() {
+        let mut detail: Value = serde_json::from_str(SUMMARIZED).expect("fixture");
+        detail["summary"]["refute_escalation"] = json!([
+            {"outcome": "upheld", "cleared": 0, "upheld": 2},
+            {"outcome": "cleared", "cleared": 1, "upheld": 0},
+        ]);
+        let value = call_ok(&Stub::ok(&serde_json::to_string(&detail).expect("body")));
+        assert_eq!(value["summary"]["refute_escalation"], json!([
+            {"outcome": "upheld", "cleared": 0, "upheld": 2},
+            {"outcome": "cleared", "cleared": 1, "upheld": 0},
+        ]));
+        let names: Vec<&str> = value["summary"].as_object().expect("object").keys().map(String::as_str).collect();
+        let at = |name: &str| names.iter().position(|n| *n == name).expect("carried");
+        assert!(at("refute") < at("refute_escalation") && at("refute_escalation") < at("task_validations"));
+
+        detail["summary"]["refute_escalation"] = json!([]);
+        let value = call_ok(&Stub::ok(&serde_json::to_string(&detail).expect("body")));
+        assert_eq!(value["summary"]["refute_escalation"], json!([]));
+    }
+
+    /// refuter-escalation C9: `refute_escalation` leaves just before `refute`, so a result
+    /// over the cap drops the escalation's record first and keeps the verdicts.
+    #[test]
+    fn an_oversized_detail_drops_the_escalation_before_the_verdicts() {
+        let mut detail: Value = serde_json::from_str(SUMMARIZED).expect("fixture");
+        detail["summary"]["refute"] = json!([{"pad": "r".repeat(5000)}]);
+        detail["summary"]["refute_escalation"] = json!([{"pad": "e".repeat(3000)}]);
+        let value = call_ok(&Stub::ok(&serde_json::to_string(&detail).expect("body")));
+        let omitted = value["truncated"]["omitted"].as_array().expect("omitted");
+        let omitted: Vec<&str> = omitted.iter().map(|v| v.as_str().expect("name")).collect();
+        assert_eq!(
+            omitted,
+            ["task_reviews", "task_plans", "task_validations", "first_round", "dispositions", "final_routes", "refute_escalation"]
+        );
+        assert!(value["summary"].get("refute_escalation").is_none());
+        assert_eq!(value["summary"]["refute"][0]["pad"], json!("r".repeat(5000)));
     }
 
     #[test]

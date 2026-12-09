@@ -114,6 +114,8 @@ TASK_VALIDATION_MODES = ("scoped", "full", "legacy", "timeout")
 # diff-hygiene hits (#92): hits whose final ruling is `legitimate`, `unsure` or `tampering`.
 # A verdict from a run whose gate published none has none of the three keys.
 HYGIENE_RULINGS = ("hygiene_cleared", "hygiene_unsure", "hygiene_tampering")
+# The four outcomes `refute_escalate_gate` publishes (refuter-escalation C5, C9).
+ESCALATION_OUTCOMES = ("cleared", "partial", "upheld", "invalid")
 
 
 @dataclass(frozen=True)
@@ -218,6 +220,31 @@ class RefuteLine:
 
 
 @dataclass(frozen=True)
+class EscalationLine:
+    """The Refuter hold's escalation over the window's runs (refuter-escalation, C9).
+
+    `visits` counts every `refute_escalate_gate` pass that published an outcome, split by
+    it; `runs` is the runs with at least one. A run summarized before the escalation existed
+    has a NULL column and is not one of them, which is every run older than it. The Refuter's
+    own verdicts stay in `RefuteLine` (D10), so those rows keep comparing with their history.
+    """
+
+    visits: int = 0
+    cleared: int = 0  # visits whose outcome was `cleared`: the hold lifted
+    partial: int = 0
+    upheld: int = 0
+    invalid: int = 0
+    runs: int = 0
+    # The runs with at least one `cleared` pass, and what became of their PRs: merged (by
+    # anyone, as `pr_facts` says or a release row recorded), and with an operator commit
+    # before the merge (`pr_facts.operator_commits > 0`), which is a cleared PR a human
+    # had to fix. A cleared run that opened no PR counts as a run and as neither.
+    cleared_runs: int = 0
+    cleared_merged: int = 0
+    cleared_operator_commit: int = 0
+
+
+@dataclass(frozen=True)
 class PlanCoverageLine:
     """Plan criterion coverage over the window's runs (issue #74, shadow).
 
@@ -309,6 +336,7 @@ class Scorecard:
     sharpen_prs: int = 0
     sharpen_merged: int = 0
     plan_coverage: PlanCoverageLine = field(default_factory=PlanCoverageLine)
+    escalation: EscalationLine = field(default_factory=EscalationLine)
 
     @property
     def merge_rate(self) -> float | None:
@@ -462,6 +490,8 @@ def compute(
         ruled_merge_runs=ruled,
     )
 
+    escalation = _escalation_line(history, pr_runs, facts, summaries)
+
     # --- per repo -------------------------------------------------------------------
     repo_runs: Counter[str] = Counter(row["repo"] for row in history)
     repo_hours: Counter[str] = Counter()
@@ -540,6 +570,59 @@ def compute(
         sharpen_prs=len(sharpen_pr_keys),
         sharpen_merged=sharpen_merged,
         plan_coverage=_plan_coverage_line(summaries.values(), merged_run_ids),
+        escalation=escalation,
+    )
+
+
+def _escalation_line(
+    history: Sequence[sqlite3.Row],
+    pr_runs: Mapping[tuple[str, int], Sequence[sqlite3.Row]],
+    facts: Mapping[tuple[str, int], sqlite3.Row],
+    summaries: Mapping[str, sqlite3.Row],
+) -> EscalationLine:
+    """The escalation's visits by outcome, and what became of the PRs a `cleared` pass lifted.
+
+    A run's escalations are its stored `refute_escalation` rows, in order. For a run with a
+    `cleared` one, its PR is the one its history row found, and the answer comes from the
+    same two places the PR rows do: a release row's `merged`, or `pr_facts`' state and
+    operator commit count. The join is `(repo, pr_number)`, as every other row's is.
+    """
+    counts: Counter[str] = Counter()
+    for row in history:
+        summary = summaries.get(row["run_id"])
+        if summary is None:
+            continue
+        passes = _escalations(summary["refute_escalation"])
+        if not passes:
+            continue
+        counts["runs"] += 1
+        for pass_ in passes:
+            outcome = pass_.get("outcome")
+            if outcome in ESCALATION_OUTCOMES:
+                counts["visits"] += 1
+                counts[outcome] += 1
+        if not any(pass_.get("outcome") == "cleared" for pass_ in passes):
+            continue
+        counts["cleared_runs"] += 1
+        if row["pr_lookup"] != "found" or row["pr_number"] is None:
+            continue
+        key = (row["repo"], row["pr_number"])
+        fact = facts.get(key)
+        runs = pr_runs.get(key, ())
+        if any(run["merged"] for run in runs) or (fact is not None and fact["state"] == "merged"):
+            counts["cleared_merged"] += 1
+        if fact is not None and fact["operator_commits"]:
+            counts["cleared_operator_commit"] += 1
+    return EscalationLine(
+        visits=counts["visits"],
+        cleared=counts["cleared"],
+        partial=counts["partial"],
+        upheld=counts["upheld"],
+        invalid=counts["invalid"],
+        runs=counts["runs"],
+        cleared_runs=counts["cleared_runs"],
+        cleared_merged=counts["cleared_merged"],
+        cleared_operator_commit=counts["cleared_operator_commit"],
     )
 
 
@@ -828,6 +911,13 @@ def to_markdown(card: Scorecard) -> str:
         + " |",
         f"| Ruled merges | {card.refute.ruled_merges} PR(s) the workflow merged on a cleared hit"
         f" ({len(card.refute.ruled_merge_runs)} run(s)) |",
+        f"| Refuter escalations: visits / cleared / partial / upheld / invalid |"
+        f" {card.escalation.visits} / {card.escalation.cleared} / {card.escalation.partial} /"
+        f" {card.escalation.upheld} / {card.escalation.invalid} over {card.escalation.runs} run(s)"
+        + ("" if card.escalation.runs else "; no run in this window escalated") + " |",
+        f"| Escalation-cleared runs: merged / with an operator commit |"
+        f" {card.escalation.cleared_merged} of {card.escalation.cleared_runs} cleared run(s)' PRs"
+        f" merged, {card.escalation.cleared_operator_commit} with an operator commit |",
         "| Open to merge, p50 / p90 hours: architecture / other | "
         + " / ".join(
             f"{_num(p.p50)} / {_num(p.p90)} (n={p.count})"
@@ -1029,6 +1119,15 @@ def _ruled_merge_runs(
 def _verdicts(text: str | None) -> list[dict[str, object]]:
     """A stored `run_summary.refute` row: its verdicts in order, none for an empty row."""
     return json.loads(text) if text else []
+
+
+def _escalations(text: str | None) -> list[dict[str, object]]:
+    """A stored `run_summary.refute_escalation` row: its passes in order.
+
+    NULL, a run summarized before the escalation existed, and `[]`, a run that had none,
+    read the same: nothing to count.
+    """
+    return _verdicts(text)
 
 
 def _ruling_count(value: object) -> int | None:

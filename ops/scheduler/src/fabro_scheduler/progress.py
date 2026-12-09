@@ -48,7 +48,10 @@ _RALPH_NODES = {
     "review": (
         "final_merge", "final_check", "criterion_checks", "hygiene", "local_review_prep",
         "local_standards", "local_spec", "local_review_gate", "review_prep", "standards",
-        "spec", "refute_prep", "refute", "refute_gate", "review_gate",
+        "spec", "refute_prep", "refute", "refute_gate", "refute_escalate_prep",
+        # The Refuter hold's escalation (refuter-escalation, 2026-12-08): between the gate
+        # and the reviews, in both arms.
+        "refute_escalate", "refute_escalate_gate", "review_gate",
         # `ralph` before 2026-11-12, so an old run's history still has a tail.
         "pre_review_prep", "pre_review", "pre_review_check",
     ),
@@ -132,6 +135,9 @@ _ACTIVITY = {
     "quality": "Code quality review",
     "pre_review": "Pre-reviewing the branch",
     "refute": "Refuting the branch",
+    "refute_escalate_prep": "Preparing the escalation of the Refuter's hold",
+    "refute_escalate": "Judging the Refuter's hold",
+    "refute_escalate_gate": "Checking the escalation's rulings",
     "refute_fix": "Fixing the refuter's findings",
     "review_fix": "Fixing review findings",
     "open_pr": "Opening the pull request",

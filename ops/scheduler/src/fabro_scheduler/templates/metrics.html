@@ -154,7 +154,14 @@
       published no counts, which is every run from before the rulings, adds nothing and is not
       one of the runs that carry them.
     </p>
+    <p>
+      Escalations (refuter-escalation) are gpt-6.1-terra's judgments on a Refuter hold, one
+      visit per row split by its outcome; a cleared run is one whose hold the judge lifted,
+      and the last two rows say whether its PR merged and whether a human had to commit to it
+      first. The Refuter's own verdicts above are unchanged by them (D10).
+    </p>
     {% set r = card.refute %}
+    {% set e = card.escalation %}
     <table class="compact"><tbody>
       {% for label, value in [
         ('Runs the refuter judged', r.runs),
@@ -174,6 +181,15 @@
         ('Hygiene hits ruled tampering', r.hygiene_tampering),
         ('Runs that carry the ruling counts', r.hygiene_runs),
         ('Ruled merges (PRs)', r.ruled_merges),
+        ('Escalation visits', e.visits),
+        ('Escalation visits cleared', e.cleared),
+        ('Escalation visits partial', e.partial),
+        ('Escalation visits upheld', e.upheld),
+        ('Escalation visits invalid', e.invalid),
+        ('Runs that escalated', e.runs),
+        ('Escalation-cleared runs', e.cleared_runs),
+        ('Escalation-cleared runs whose PR merged', e.cleared_merged),
+        ('Escalation-cleared runs with an operator commit', e.cleared_operator_commit),
       ] %}<tr><td>{{ label }}</td><td class="num">{{ value }}</td></tr>{% endfor %}
     </tbody></table>
   </section>

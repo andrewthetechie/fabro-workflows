@@ -94,6 +94,12 @@ pub struct Summary {
     pub terminal_node: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub refute: Option<Value>,
+    /// The escalation's record (refuter-escalation C9): NULL on a run summarized
+    /// before it existed, `[]` on a run that had none. `default`, unlike the rest:
+    /// a scheduler not yet redeployed publishes no such column, and one missing
+    /// key must not fail every `get_run` over a field the tool shows as null.
+    #[serde(default)]
+    pub refute_escalation: Option<Value>,
     #[serde(deserialize_with = "nullable")]
     pub task_validations: Option<Value>,
     #[serde(deserialize_with = "nullable")]

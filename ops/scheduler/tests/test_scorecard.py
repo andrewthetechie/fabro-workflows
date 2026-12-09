@@ -56,7 +56,7 @@ def facts(*, state="open", labels=("agent-authored",), reason=None, report="comp
 def summary(run_id, stages, *, terminal="exit_node", failovers=None, refute=(),
             task_validations=(), unchecked=0, untested=0, final_routes=(),
             post_iterations=0, loop_exhausted=False, task_sources=None, plan_uncovered=None,
-            plan_uncovered_not_met=None):
+            plan_uncovered_not_met=None, refute_escalation=()):
     return RunSummary(
         run_id=run_id,
         stages={s.node_id: s for s in stages},
@@ -65,6 +65,7 @@ def summary(run_id, stages, *, terminal="exit_node", failovers=None, refute=(),
         terminal_node=terminal,
         refute=list(refute),
         events=10,
+        refute_escalation=list(refute_escalation),
         task_validations=list(task_validations),
         task_validation_unchecked=unchecked,
         task_validation_untested=untested,
@@ -352,6 +353,67 @@ def test_refuter_line_sums_the_hygiene_rulings_over_every_verdict(store):
     assert (refute.hygiene_cleared, refute.hygiene_unsure, refute.hygiene_tampering) == (2, 3, 1)
     assert refute.hygiene_runs == 2
     assert refute.ruled_merges == 0 and refute.ruled_merge_runs == []
+
+
+
+def test_the_escalation_rows_count_visits_by_outcome_and_what_became_of_cleared_prs(store):
+    """refuter-escalation task 06: visits by outcome over every run's escalation rows, and the
+    runs with a `cleared` one joined to `pr_facts` the way the PR rows join it: merged (by
+    the workflow or by hand) and with an operator commit. A run with a NULL column is from
+    before the escalation and is not one of the runs; the Refuter's own rows do not move."""
+    from fabro_scheduler.summary import RefuteEscalation
+
+    def escalations(run_id, pr=None, merged=None, *, fact=None, passes=(), workflow="ralph"):
+        run(store, run_id, pr=pr, merged=merged, workflow=workflow)
+        if fact is not None:
+            store.save_pr_facts(REPO, pr, fact)
+        store.save_run_summary(summary(run_id, [], refute_escalation=list(passes)))
+
+    escalations("R1", pr=1, merged=True,
+                fact=facts(state="merged", operator=2, merged_at="2026-10-05T05:00:00Z"),
+                passes=[RefuteEscalation("upheld", 0, 2), RefuteEscalation("cleared", 1, 0)])
+    escalations("R2", pr=2, fact=facts(),
+                passes=[RefuteEscalation("partial", 1, 1), RefuteEscalation("invalid", None, None)])
+    escalations("R3", passes=[RefuteEscalation("cleared", 2, 0)])  # no PR
+    escalations("R4", pr=4, merged=False,  # merged by hand, no operator commit
+                fact=facts(state="merged", merged_at="2026-10-05T06:00:00Z"),
+                passes=[RefuteEscalation("cleared", 1, 0), RefuteEscalation("cleared", 1, 0)])
+    escalations("R5", pr=5)  # a run with no escalation visit: []
+    run(store, "R6", pr=6)  # summarized before the escalation: a NULL column
+    store._conn.execute(
+        "INSERT INTO run_summary (run_id, status, summarized_at, terminal_node, refute)"
+        " VALUES ('R6', 'ok', ?, 'x', '[]')", (T0.isoformat(),))
+    store._conn.commit()
+
+    card = compute(store)
+    e = card.escalation
+    assert (e.visits, e.cleared, e.partial, e.upheld, e.invalid, e.runs) == (7, 4, 1, 1, 1, 4)
+    assert (e.cleared_runs, e.cleared_merged, e.cleared_operator_commit) == (3, 2, 1)
+
+    text = scorecard.to_markdown(card)
+    assert "| Refuter escalations: visits / cleared / partial / upheld / invalid | 7 / 4 / 1 / 1 / 1 over 4 run(s) |" in text
+    assert ("| Escalation-cleared runs: merged / with an operator commit | 2 of 3 cleared run(s)' PRs"
+            " merged, 1 with an operator commit |") in text
+    out = scorecard.to_json(card)
+    assert out["escalation"] == {
+        "visits": 7, "cleared": 4, "partial": 1, "upheld": 1, "invalid": 1, "runs": 4,
+        "cleared_runs": 3, "cleared_merged": 2, "cleared_operator_commit": 1,
+    }
+    # D10: the Refuter's own verdicts are read from `refute` alone, which is empty here.
+    assert card.refute.runs == 0 and card.refute.ruled_merges == 0
+
+
+def test_a_window_before_the_escalation_says_so(store):
+    """No run with an escalation row: zero everywhere, and the markdown says no run
+    escalated rather than showing a bare `0 run(s)`."""
+    run(store, "R1", pr=1, merged=True)
+    store.save_run_summary(summary("R1", []))
+    card = compute(store)
+    assert card.escalation == scorecard.EscalationLine()
+    assert ("| Refuter escalations: visits / cleared / partial / upheld / invalid | 0 / 0 / 0 / 0 / 0"
+            " over 0 run(s); no run in this window escalated |" in scorecard.to_markdown(card))
+    assert ("| Escalation-cleared runs: merged / with an operator commit | 0 of 0 cleared run(s)' PRs"
+            " merged, 0 with an operator commit |" in scorecard.to_markdown(card))
 
 
 def test_a_ruled_merge_is_counted_and_listed_with_its_link_and_run_id(store):
@@ -817,6 +879,8 @@ RALPH_CARD_BEFORE_TASK_11 = """Factory scorecard, 2026-10-05 to 2026-10-11 (2 ru
 | Refuter CI-credited criteria (first verdicts) | 0 over 0 runs |
 | Refuter hygiene rulings: hits cleared / unsure / tampering | 0 / 0 / 0 over 0 runs that carry them; no run in this window publishes them |
 | Ruled merges | 0 PR(s) the workflow merged on a cleared hit (0 run(s)) |
+| Refuter escalations: visits / cleared / partial / upheld / invalid | 0 / 0 / 0 / 0 / 0 over 0 run(s); no run in this window escalated |
+| Escalation-cleared runs: merged / with an operator commit | 0 of 0 cleared run(s)' PRs merged, 0 with an operator commit |
 | Open to merge, p50 / p90 hours: architecture / other | n/a / n/a (n=0) / 2.0 / 2.0 (n=1) |
 | Task validation: visits by mode (p50/p90 min) | none; all 0 (n/a/n/a min) |
 | Task validation: full visits by reason | none |

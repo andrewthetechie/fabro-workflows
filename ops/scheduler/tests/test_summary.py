@@ -9,7 +9,13 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from fabro_scheduler.summary import NODES, PATH_TAIL, RefuteVerdict, summarize
+from fabro_scheduler.summary import (
+    NODES,
+    PATH_TAIL,
+    RefuteEscalation,
+    RefuteVerdict,
+    summarize,
+)
 
 STAGES = [
     {"node_id": "start", "handler": "start", "status": "succeeded", "visit": 1, "wall_time_ms": 0},
@@ -210,6 +216,62 @@ def test_refute_verdict_reads_the_hygiene_rulings():
         RefuteVerdict("fail", True),
         RefuteVerdict("fail", True),
     ]
+
+
+
+def test_refute_escalation_rows_follow_each_visit_that_published_an_outcome():
+    """refuter-escalation C9: one row per `refute_escalate_gate` visit that published an
+    outcome, in order, with the two counts as an int or a digit string. An absent count, or
+    anything that is not a count, stays None; a visit that published no outcome is no row;
+    and the Refuter's own verdicts are untouched by any of it (D10)."""
+    def completed(updates):
+        return {"event": "stage.completed", "node_id": "refute_escalate_gate",
+                "properties": {"context_updates": updates}}
+
+    evs = [
+        {"event": "stage.completed", "node_id": "refute_gate",
+         "properties": {"context_updates": {"refute_verdict": "fail", "refute_not_met": True}}},
+        completed({"refute_escalation": "upheld", "refute_escalation_cleared": 0,
+                   "refute_escalation_upheld": 2}),
+        completed({"refute_escalation": "cleared", "refute_escalation_cleared": "1",
+                   "refute_escalation_upheld": 0}),
+        completed({"refute_escalation": "invalid"}),
+        completed({"refute_route": "hold"}),
+        completed({"refute_escalation": "partial", "refute_escalation_cleared": 1.5,
+                   "refute_escalation_upheld": True}),
+    ]
+    summary = summarize("R1", [], evs, workflow="ralph")
+    assert summary.refute_escalation == [
+        RefuteEscalation("upheld", 0, 2),
+        RefuteEscalation("cleared", 1, 0),
+        RefuteEscalation("invalid", None, None),
+        RefuteEscalation("partial", None, None),
+    ]
+    assert summary.refute == [RefuteVerdict("fail", True)]
+
+
+def test_a_backlog_run_records_no_escalation_and_both_arms_read_their_own_gate():
+    """`backlog` has no `refute_escalate_gate`, so the same events give it `[]`; `ralph-v2`
+    reads its own gate exactly as `ralph` does (the nodes are R10 copies). A run whose events
+    carry no escalation, in any workflow, records `[]`, which is what the collector stores."""
+    evs = [
+        {"event": "stage.completed", "node_id": "review_merge.refute_gate",
+         "properties": {"context_updates": {"refute_verdict": "pass"}}},
+        {"event": "stage.completed", "node_id": "refute_escalate_gate",
+         "properties": {"context_updates": {"refute_escalation": "cleared",
+                                            "refute_escalation_cleared": 1,
+                                            "refute_escalation_upheld": 0}}},
+    ]
+    assert summarize("R1", [], evs).refute_escalation == []
+    assert NODES["backlog"].refute_escalate_gate is None
+    for workflow in ("ralph", "ralph-v2"):
+        assert summarize("R1", [], evs, workflow=workflow).refute_escalation == [
+            RefuteEscalation("cleared", 1, 0)
+        ]
+    quiet = [{"event": "stage.completed", "node_id": "refute_gate",
+              "properties": {"context_updates": {"refute_verdict": "pass"}}}]
+    assert summarize("R1", [], quiet, workflow="ralph").refute_escalation == []
+    assert summarize("R1", [], quiet, workflow="ralph").task_reviews == []  # the default list, like this one
 
 
 def test_counts_every_event_and_survives_an_empty_log():

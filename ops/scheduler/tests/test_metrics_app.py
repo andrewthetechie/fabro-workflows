@@ -190,3 +190,41 @@ def test_api_scorecard_repo_filter(client, store):
     assert body["prs"] == 0
     # Without the filter both runs are in the window.
     assert client.get("/api/scorecard?from=2026-10-06&to=2026-10-06").json()["runs"] == 2
+
+
+def test_metrics_page_shows_the_escalation_rows(client, store):
+    """refuter-escalation task 06: the refuter table carries the escalation's visits by
+    outcome, the runs that escalated, the cleared runs, and how many of their PRs merged and
+    needed an operator commit; a window with none shows zeroes."""
+    from collections import Counter
+
+    from fabro_scheduler.prfacts import PrFacts
+    from fabro_scheduler.summary import RefuteEscalation, RunSummary
+
+    seed(store, "R1", datetime(2026, 10, 6, 9, tzinfo=UTC), pr=5, merged=True)
+    store.save_pr_facts(REPO, 5, PrFacts(
+        state="merged", created_at="2026-10-06T10:00:00Z", merged_at="2026-10-06T11:00:00Z",
+        closed_at="2026-10-06T11:00:00Z", labels=("agent-authored",), additions=1, deletions=1,
+        commits=5, operator_commits=1, report="complete", reason=None, queue_approved=True,
+        queue_handoff=False))
+    store.save_run_summary(RunSummary(
+        "R1", {}, Counter(), [], None, [], 1,
+        refute_escalation=[RefuteEscalation("upheld", 0, 1), RefuteEscalation("cleared", 1, 0)],
+    ))
+
+    labels = (
+        "Escalation visits", "Escalation visits cleared", "Escalation visits partial",
+        "Escalation visits upheld", "Escalation visits invalid", "Runs that escalated",
+        "Escalation-cleared runs", "Escalation-cleared runs whose PR merged",
+        "Escalation-cleared runs with an operator commit",
+    )
+
+    def rendered(label: str, value: int) -> str:
+        return f'<td>{label}</td><td class="num">{value}</td></tr>'
+
+    html = client.get("/metrics?from=2026-10-06&to=2026-10-06&weeks=2").text
+    for label, value in zip(labels, (2, 1, 0, 1, 0, 1, 1, 1, 1)):
+        assert rendered(label, value) in html, label
+    empty = client.get("/metrics?from=2020-01-01&to=2020-01-07&weeks=2").text
+    for label in labels:
+        assert rendered(label, 0) in empty, label

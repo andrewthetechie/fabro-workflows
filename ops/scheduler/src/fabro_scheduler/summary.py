@@ -118,6 +118,10 @@ class WorkflowNodes:
     # `backlog`'s decomposer gate publishes the disposition; `ralph` has no
     # per-task decomposition, so it publishes nothing and this is empty.
     disposition_gate: str
+    # The Refuter hold's escalation gate (refuter-escalation, C9), which publishes
+    # what gpt-6.1-terra ruled on a hold: `ralph` and `ralph-v2` have it, `backlog`
+    # does not, so a `backlog` summary reads none and records `[]`.
+    refute_escalate_gate: str | None
 
 
 NODES: dict[str, WorkflowNodes] = {
@@ -127,6 +131,7 @@ NODES: dict[str, WorkflowNodes] = {
         validate="validate",
         final_validation="open_pr_prep",
         disposition_gate="improve_gate",
+        refute_escalate_gate=None,
     ),
     "ralph": WorkflowNodes(
         refute_gate="refute_gate",
@@ -134,6 +139,7 @@ NODES: dict[str, WorkflowNodes] = {
         validate="check",
         final_validation="final_check",
         disposition_gate="",
+        refute_escalate_gate="refute_escalate_gate",
     ),
     # v1 without `iterate_t4`: the trial's ladder is box, `glm-5.3-flash`, `kimi-for-coding`
     # (E16), so rung 3 is the last, and nothing else in the summary table changed.
@@ -143,6 +149,7 @@ NODES: dict[str, WorkflowNodes] = {
         validate="check",
         final_validation="final_check",
         disposition_gate="",
+        refute_escalate_gate="refute_escalate_gate",
     ),
 }
 
@@ -254,6 +261,22 @@ class RefuteVerdict:
     hygiene_cleared: int | None = None
     hygiene_unsure: int | None = None
     hygiene_tampering: int | None = None
+
+
+@dataclass(frozen=True)
+class RefuteEscalation:
+    """One pass of `refute_escalate_gate` (refuter-escalation, C9): what the escalation
+    judge's visit ruled on the Refuter's hold.
+
+    `outcome` is `cleared`, `partial`, `upheld` or `invalid`. `cleared` and `upheld` are
+    None on a pass whose gate published no count, never 0: an absent count is not a
+    finding. The Refuter's own verdicts stay in `refute`, so the scorecard's Refuter rows
+    keep comparing with their history (D10).
+    """
+
+    outcome: str
+    cleared: int | None
+    upheld: int | None
 
 
 @dataclass(frozen=True)
@@ -385,6 +408,11 @@ class RunSummary:
     task_reviews: list[TaskReview] = field(default_factory=list)
     # The Task plans its planner gate accepted: `ralph-v2` only.
     task_plans: TaskPlans = field(default_factory=TaskPlans)
+    # --- the Refuter hold's escalation (refuter-escalation, C9). ------------------
+    # One entry per `refute_escalate_gate` visit that published an outcome, in order:
+    # `ralph` and `ralph-v2` only. Empty for a `backlog` run and for a run summarized
+    # from events written before the escalation existed, which stores as `[]`.
+    refute_escalation: list[RefuteEscalation] = field(default_factory=list)
 
 
 def summarize(
@@ -432,6 +460,7 @@ def summarize(
     path: list[str] = []
     terminal: str | None = None
     refute: list[RefuteVerdict] = []
+    refute_escalation: list[RefuteEscalation] = []
     first_edit: list[int] = []
     coder_started: datetime | None = None  # the open coder attempt that has not edited yet
     dispositions: Counter[str] = Counter()
@@ -711,6 +740,21 @@ def summarize(
                             _int_or_none(updates.get("hygiene_tampering")),
                         )
                     )
+        elif name == "stage.completed" and node == nodes.refute_escalate_gate:
+            # refuter-escalation C9: one row per escalation visit that published an
+            # outcome. An int or a digit string is read for the counts; an absent key
+            # stays None. The Refuter's own `refute` rows are untouched (D10).
+            updates = props.get("context_updates")
+            if isinstance(updates, Mapping):
+                outcome = _str(updates.get("refute_escalation"))
+                if outcome:
+                    refute_escalation.append(
+                        RefuteEscalation(
+                            outcome,
+                            _int_or_none(updates.get("refute_escalation_cleared")),
+                            _int_or_none(updates.get("refute_escalation_upheld")),
+                        )
+                    )
         elif name == "stage.completed" and node == TASK_PLAN_GATE and is_v2:
             # A rejected visit routes `retry` and wrote no plan, so only `go` is counted.
             updates = props.get("context_updates")
@@ -744,6 +788,7 @@ def summarize(
         terminal_node=ending or terminal,
         refute=refute,
         events=count,
+        refute_escalation=refute_escalation,
         first_edit_ms=first_edit,
         dispositions=dispositions,
         task_validations=task_validations,
