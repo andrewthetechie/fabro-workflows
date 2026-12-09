@@ -45,9 +45,10 @@ graph = "workflow.fabro"
 "coders-b" = ["zai:glm-5.3-flash", "kimi:kimi-for-coding"]
 "coders-c" = ["zai:glm-5.3-flash", "kimi:kimi-for-coding"]
 "coders-d" = ["zai:glm-5.3-flash", "kimi:kimi-for-coding"]
-# The adversarial reviewer (`.refute`): try glm-5.3-flash, then an OpenRouter model that
-# is neither OpenAI nor GLM, so an OpenAI outage still leaves an independent Refuter.
-"gpt-6-luna" = ["zai:glm-5.3-flash", "orfallback:qwen3.8-27b"]
+# The adversarial reviewer (`.refute`): an OpenRouter model that is neither OpenAI nor
+# GLM, so an OpenAI outage still leaves a Refuter independent of the coder and the
+# reviewers (ADR 0013 D6). ralph's row is the same.
+"gpt-6-luna" = ["orfallback:qwen3.8-27b"]
 # The ladder's first hosted rung and the Task reviewers' fallback class. Flash falls to
 # kimi-for-coding, the ladder's next hosted rung (E16); that row goes to glm-5.4.
 # Non-recursive, so this row never applies to a coder chain.
