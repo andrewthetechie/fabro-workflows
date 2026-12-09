@@ -229,7 +229,7 @@ that sizes itself from `nproc` therefore asks for several times the CPUs it can 
 granted. `fabro-environment-jobs.sh` puts the answer beside the number it has to equal:
 it writes `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS` into the environment's `env` from
 that environment's `resources.cpu`. Two values, one rule — nothing enforces the pair, so
-re-run the script after changing `resources.cpu` (#116 raises `python-node` to 4) and
+re-run the script after changing `resources.cpu` (as #116 did for `python-node`) and
 after creating an environment. A sandbox passes its `env` to every process in it, so the
 agent's shell and the `run_tests`/`task_check` commands inherit it.
 
