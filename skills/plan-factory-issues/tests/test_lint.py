@@ -203,6 +203,7 @@ def test_l9_counts_a_file_named_twice_once(routes):
     ("src/a,b}.py", 0),
     ("src/{a,{b,c}.py", 0),
     ("src/{}.py", 0),
+    ("src/{a, b}.py", 2),  # a space after the comma is still a list
 ])
 def test_brace_spans_never_crash_and_expand_what_they_can(span, count):
     assert len(draft.paths_in(f"`{span}`")) == count
@@ -329,3 +330,21 @@ def test_a_draft_without_test_expectations_does_not_crash_l9(routes):
     text = draft_text(["Returns 200."]).replace("## Test expectations", "## Tests")
     assert "L6" in rules(run(text, routes))
     assert not l9(text, routes) and not l9(text, routes, "warning")
+
+
+@pytest.mark.parametrize("value", ["1,000", "40-50", "8 + 30", "4 files, 40 tests", "32 (of 40)", "many", ""])
+def test_a_count_with_anything_after_the_number_is_not_a_declaration(value, routes):
+    text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", f"- pytest.\n- Test count: {value}\n")
+    assert draft.parse(Path("d.md"), text).declared_tests() is None
+    assert l9(text, routes, "warning")  # it says how to declare it
+
+
+def test_two_declarations_count_the_larger(routes):
+    text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", "- pytest.\n- Test count: 5\n- Test count: 50\n")
+    assert draft.parse(Path("d.md"), text).declared_tests()[1] == 50
+    assert l9(text, routes)
+
+
+def test_a_numbered_declaration_reads(routes):
+    text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", "- pytest.\n1. Test count: 12.\n")
+    assert draft.parse(Path("d.md"), text).declared_tests()[1] == 12

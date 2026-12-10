@@ -59,8 +59,9 @@ Verified facts at `main` (<date>). Proposals are under *Requirements*.
   required, each once. A Split parent needs only the title and the summary.
 - **Test count** [L9]: a line `Test count: N` in `## Test expectations` (a list item, bold or not),
   where N is the number of test functions the issue writes or ports. Count a ported suite by its
-  functions, not its files; an issue that changes no tests says `Test count: 0`. Without the line the
-  lint warns and cannot check the size.
+  functions, not its files; an issue that changes no tests says `Test count: 0`. The number ends the
+  line: `40-50` or `32 (of 40)` is not read. Without a readable line the lint warns and cannot check
+  the size.
 - **Markers** [L8]: a draft carries no `<!-- fabro:... -->` line and no "Blocked by #N". The
   publisher writes the one marker a Child issue gets, from the plan's `after`.
 

@@ -21,7 +21,8 @@ _ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 _TICK = re.compile(r"`([^`\n]+)`")
 _PATHLIKE = re.compile(r"^(?:\./)?[\w.@+-]+(?:/[\w.@+*-]+)*/?$")
 # `Test count: N` as its own line (a list item, bold or not) in `## Test expectations`.
-_TEST_COUNT = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?test\s+count(?::\*\*|\*\*:|:)\s*(\d+)\b", re.I)
+# The number ends the line (a full stop may follow): `40-50` or `32 (of 40)` is not a count to trust.
+_TEST_COUNT = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*)?test\s+count(?::\*\*|\*\*:|:)\s*(\d+)\s*\.?\s*$", re.I)
 MAX_BRACE_EXPANSION = 256  # a `{a,b}` span repeated 30 times names 2**30 paths; stop counting well before
 
 
@@ -86,13 +87,11 @@ class Draft:
         return out
 
     def declared_tests(self) -> tuple[int, int] | None:
-        """`(line, n)` from the `Test count: N` line in `## Test expectations`, or None."""
+        """`(line, n)` from the `Test count: N` line in `## Test expectations`, or None. With more
+        than one such line the largest counts, so a second line cannot hide the first."""
         s = self.section("Test expectations")
-        for no, raw in (s.lines if s else []):
-            m = _TEST_COUNT.match(raw)
-            if m:
-                return no, int(m.group(1))
-        return None
+        found = [(no, int(m.group(1))) for no, raw in (s.lines if s else []) if (m := _TEST_COUNT.match(raw))]
+        return max(found, key=lambda x: x[1]) if found else None
 
     def body(self) -> str:
         """The issue body: the draft without its `# title` line and the blank lines after it."""
@@ -148,7 +147,7 @@ def _brace_list(s: str) -> tuple[int, int, list[str]] | None:
                     if len(cuts) == 1:
                         break  # `{id}`: no comma at its own level
                     cuts.append(i)
-                    return start, i + 1, [s[a + 1:b] for a, b in zip(cuts, cuts[1:])]
+                    return start, i + 1, [s[a + 1:b].strip() for a, b in zip(cuts, cuts[1:])]
             elif s[i] == "," and depth == 1:
                 cuts.append(i)
     return None
