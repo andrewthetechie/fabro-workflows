@@ -1,6 +1,6 @@
 {
   "status": "proposed",
-  "body": "The dashboard components were committed without formatting.\n\n## Context\n\n- `frontend/src/dashboard/` holds the components.\n\n## Requirements\n\n1. The components are formatted with the repository's Prettier settings.\n\n## Acceptance criteria\n\n- [ ] `npm run lint` passes.\n- [ ] `frontend/src/dashboard/types.ts` declares no `any` type.\n\n## Non-goals\n\n- Any behaviour change.\n\n## Test expectations\n\n- Test count: 3.\n- None beyond the existing suite.\n",
+  "body": "The dashboard components were committed without formatting.\n\n## Context\n\n- `frontend/src/dashboard/` holds the components.\n\n## Requirements\n\n1. The components are formatted with the repository's Prettier settings.\n\n## Acceptance criteria\n\n- [ ] `npm run lint` passes.\n- [ ] `frontend/src/dashboard/types.ts` declares no `any` type.\n\n## Non-goals\n\n- Any behaviour change.\n\n## Test expectations\n\n- Test count: 0.\n- None beyond the existing suite.\n",
   "post_deploy_checks": [],
   "changes": [
     {

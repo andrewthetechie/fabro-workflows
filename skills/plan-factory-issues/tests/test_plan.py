@@ -93,15 +93,27 @@ def test_l11_overlap_outside_a_chain(tmp_path, routes):
 
 def test_waivers(tmp_path, routes):
     many = [f"src/f{i}.py" for i in range(8)]
-    found = findings(tmp_path, [{"key": "a", "lane": "agent", "waive": {"L9": "five are fixtures"}}],
+    found = findings(tmp_path, [{"key": "a", "lane": "agent", "waive": {"L9.files": "five are fixtures"}}],
                      {"a": good(files=many)}, routes)
-    assert not has(found, "L9", "warning")
+    assert not has(found, "L9")
     assert any(f.rule == "L9" and f.waived == "five are fixtures" for f in found)
 
     found = findings(tmp_path / "2", [{"key": "a", "lane": "agent", "waive": {"L7": "no"}}],
                      {"a": good(title="Add a thing")}, routes)
     assert has(found, "PLAN", text="L7 cannot be waived")
     assert has(found, "L7")
+
+
+def test_an_l9_waiver_covers_one_limit(tmp_path, routes):
+    text = good(files=[f"src/f{i}.py" for i in range(8)]).replace("Test count: 1.", "Test count: 41.")
+    found = findings(tmp_path, [{"key": "a", "lane": "agent", "waive": {"L9.files": "five are fixtures"}}], {"a": text}, routes)
+    assert not has(found, "L9", text="expected files")
+    assert has(found, "L9", text="41 tests")
+    assert len(plan.errors(found)) == 1
+
+    found = findings(tmp_path / "2", [{"key": "a", "lane": "agent", "waive": {"L9": "five are fixtures"}}], {"a": text}, routes)
+    assert has(found, "PLAN", text="`L9.files`")
+    assert has(found, "L9", text="expected files")
 
 
 def test_queue_labels_come_from_the_lane(tmp_path, routes):

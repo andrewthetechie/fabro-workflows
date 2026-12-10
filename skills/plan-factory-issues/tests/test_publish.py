@@ -299,7 +299,7 @@ def test_cli_publishes_an_oversized_issue_with_a_reasoned_waiver(tmp_path, monke
     from conftest import REPO
     gh = FakeGitHub()
     _cli(monkeypatch, REPO, gh)
-    path = _oversized_plan(tmp_path, waive={"L9": "five of the seven files are fixtures"})
+    path = _oversized_plan(tmp_path, waive={"L9.files": "five of the seven files are fixtures"})
     assert plan_issues.main(["publish", str(path), "--yes"]) == 0
     assert gh.log
 
@@ -308,5 +308,5 @@ def test_cli_refuses_a_waiver_without_a_reason(tmp_path, monkeypatch, capsys):
     from conftest import REPO
     gh = FakeGitHub()
     _cli(monkeypatch, REPO, gh)
-    assert plan_issues.main(["publish", str(_oversized_plan(tmp_path, waive={"L9": " "})), "--yes"]) == 1
+    assert plan_issues.main(["publish", str(_oversized_plan(tmp_path, waive={"L9.files": " "})), "--yes"]) == 1
     assert gh.log == []

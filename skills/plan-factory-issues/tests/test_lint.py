@@ -175,8 +175,8 @@ def test_l9_criteria_stay_a_warning(routes):
     assert l9(text, routes, "warning")
 
 
-def brace_draft(*names: str, tests: int | None = 1) -> str:
-    return draft_text(["Returns 200."], tests=tests, extra=f"\n## Expected files\n\n{chr(10).join(names)}\n")
+def brace_draft(*names: str) -> str:
+    return draft_text(["Returns 200."], extra=f"\n## Expected files\n\n{chr(10).join(names)}\n")
 
 
 def test_l9_counts_every_file_in_a_brace_span(routes):
@@ -191,6 +191,24 @@ def test_l9_counts_a_file_named_twice_once(routes):
     text = brace_draft("- `src/{a,b,c,d,e,f}.py`: six.", "- `src/a.py`: again.", "- `./src/b.py`: and again.")
     assert not l9(text, routes)
     assert "7 expected files" in l9(brace_draft("- `src/{a,b,c,d,e,f}.py`", "- `src/g.py`"), routes)[0].message
+
+
+def with_task_map(listed: list[str], steps: list[str]) -> draft.Draft:
+    text = brace_draft(*(f"- `{x}`" for x in listed)) + "\n## Task map\n\n" + "".join(f"1. Do `{x}`.\n" for x in steps)
+    return draft.parse(Path("d.md"), text)
+
+
+@pytest.mark.parametrize("listed,steps,count", [
+    (["src/{a,b,c,d}.py"], ["a.py", "b.py", "c.py"], 4),  # a step's short name is the listed file
+    (["src/x/a.py"], ["x/a.py"], 1),
+    (["src/a.py", "src/./a.py", "./src/a.py"], [], 1),
+    (["src/schema.py"], ["ma.py"], 2),  # a suffix of the name is not a suffix of the path
+    (["src/a.py"], ["b.py"], 2),
+    (["package.json", "web/package.json"], ["package.json"], 2),  # both listed: two files
+    ([], ["src/a.py", "a.py"], 1),
+])
+def test_a_shortened_task_map_path_counts_once(listed, steps, count):
+    assert len(with_task_map(listed, steps).expected_files()) == count
 
 
 @pytest.mark.parametrize("span,count", [
@@ -229,7 +247,8 @@ def test_l9_missing_test_count_says_how_to_declare_it(routes):
     assert not l9(draft_text(["Returns 200."], tests=None), routes)  # a warning, not an error
 
 
-@pytest.mark.parametrize("line", ["Test count: 12", "- Test count: 12", "* **Test count:** 12", "- **Test count**: 12"])
+@pytest.mark.parametrize("line", ["Test count: 12", "- Test count: 12", "* **Test count:** 12", "- **Test count**: 12",
+                                  "**Test count: 12**", "- **Test count: 12.**"])
 def test_test_count_declaration_forms(line, routes):
     text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", f"- pytest.\n{line}\n")
     assert draft.parse(Path("d.md"), text).declared_tests() == (text.splitlines().index(line) + 1, 12)
@@ -332,11 +351,18 @@ def test_a_draft_without_test_expectations_does_not_crash_l9(routes):
     assert not l9(text, routes) and not l9(text, routes, "warning")
 
 
-@pytest.mark.parametrize("value", ["1,000", "40-50", "8 + 30", "4 files, 40 tests", "32 (of 40)", "many", ""])
-def test_a_count_with_anything_after_the_number_is_not_a_declaration(value, routes):
+@pytest.mark.parametrize("value", ["1,000", "40-50", "8 + 30", "4 files, 40 tests", "32 (of 40)", "33 tests", "many", ""])
+def test_a_count_with_anything_after_the_number_is_an_error(value, routes):
     text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", f"- pytest.\n- Test count: {value}\n")
     assert draft.parse(Path("d.md"), text).declared_tests() is None
-    assert l9(text, routes, "warning")  # it says how to declare it
+    found = l9(text, routes)  # an error, so a number the lint cannot read cannot publish
+    assert len(found) == 1 and "Test count: N" in found[0].message
+    assert not l9(text, routes, "warning")
+
+
+def test_a_readable_count_does_not_excuse_an_unreadable_one(routes):
+    text = draft_text(["Returns 200."], tests=5).replace("- pytest.\n", "- pytest.\n- Test count: 33 tests\n")
+    assert "not a count" in l9(text, routes)[0].message
 
 
 def test_two_declarations_count_the_larger(routes):

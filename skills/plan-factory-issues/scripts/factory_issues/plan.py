@@ -9,7 +9,7 @@
         {"key": "csv", "draft": "drafts/csv.md", "lane": "agent", "parent": "export"},
         {"key": "pdf", "draft": "drafts/pdf.md", "lane": "agent", "parent": "export", "after": "csv"},
         {"key": "typo", "draft": "drafts/typo.md", "lane": "fast-path",
-         "labels": ["architecture"], "waive": {"L9": "the operator accepted 7 files: 5 are fixtures"}}
+         "labels": ["architecture"], "waive": {"L9.files": "the operator accepted 7: 5 are fixtures"}}
       ]
     }
 
@@ -117,7 +117,9 @@ def check(p: Plan, routes: ci.Routes | None) -> list[Finding]:
         if bad:
             plan_err("PLAN", f"`{key}`: {sorted(bad)} come from the lane, never from `labels`")
         for rule, reason in (entry.get("waive") or {}).items():
-            if rule in lint.UNWAIVABLE or rule not in lint.SOURCES:
+            if rule == "L9":
+                plan_err("PLAN", f"`{key}`: an L9 waiver names one limit: {', '.join(f'`L9.{x}`' for x in lint.L9_LIMITS)}")
+            elif rule not in lint.WAIVABLE:
                 plan_err("PLAN", f"`{key}`: {rule} cannot be waived")
             elif not str(reason).strip():
                 plan_err("PLAN", f"`{key}`: the {rule} waiver needs a reason")
@@ -191,8 +193,8 @@ def check(p: Plan, routes: ci.Routes | None) -> list[Finding]:
 def _waive(found: list[Finding], entry: dict) -> list[Finding]:
     waive = entry.get("waive") or {}
     for f in found:
-        if f.rule in waive and f.rule not in lint.UNWAIVABLE:
-            f.waived = str(waive[f.rule])
+        if f.waiver_key in waive and f.waiver_key in lint.WAIVABLE:
+            f.waived = str(waive[f.waiver_key])
     return found
 
 

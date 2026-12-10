@@ -82,9 +82,9 @@ every order is an `after` inside one Split parent; and each slice waits on one i
 Write `drafts/<key>.md` for each entry, in [the factory issue format](FORMAT.md#the-factory-issue-format).
 Then run `$PLAN check <plan.json>`, fix every error, and fix each warning or carry it to the Quiz as
 a proposed `waive` entry with its reason. Each draft declares `Test count: N` in `## Test expectations`.
-An L9 error means the slice is too big for one Ralph run: split it (back to slicing) rather than
-waive it; only the operator accepts an L9 waiver, at the Quiz, because `publish` refuses the plan
-until the error is waived or gone.
+An L9 error means the slice is too big for one Ralph run: split it (back to slicing). Where you
+would rather keep it whole, its `waive` entry is a proposal that lets `check` pass; the operator
+accepts or rejects it at the Quiz.
 
 **Done when** `check` exits 0, every Context fact cites a `path:line` you opened in this session,
 and every requirement has a criterion or a non-goal. Then read each criterion as the Refuter would,
@@ -108,8 +108,9 @@ Fix each finding you agree with, re-run `check`, and list the rest for the Quiz.
 Present the graph as a numbered list. For each issue: title, lane and its reason, parent and
 `after`, outcome, size (Task map steps, expected files, declared tests), open findings, proposed waivers and human
 actions. Then the **frontier**: what the scheduler can start at once, and what runs in parallel. Ask
-whether the slices, the order and the lanes are right. Apply each change, re-run `check`, and
-present the graph again.
+whether the slices, the order, the lanes and each proposed waiver are right. Apply each change, take
+every rejected waiver out of `plan.json` and fix what it covered, re-run `check`, and present the
+graph again.
 
 **Done when** the operator approves the graph as last shown, and `check` exits 0 on it.
 
