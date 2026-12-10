@@ -36,6 +36,7 @@ Verified facts at `main` (2026-11-10). Proposals are under *Requirements*.
 
 ## Test expectations
 
+- Test count: 3.
 - `tests/invoices/test_export.py` (pytest, the `client` fixture): an invoice with line items
   `("Mowing", 1, "40.00")` and `("Edging", 2, "15.50")` exports exactly
   `description,quantity,unit_price,total` / `Mowing,1,40.00,40.00` / `Edging,2,15.50,31.00`.

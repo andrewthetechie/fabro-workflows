@@ -20,4 +20,5 @@ Operators want to export an invoice.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest route test.

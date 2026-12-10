@@ -22,4 +22,5 @@ Exact title matches appear below partial matches.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest: a three-document index, query `Mowing`, the exact match is first.

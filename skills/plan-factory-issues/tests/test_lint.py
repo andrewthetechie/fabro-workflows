@@ -155,13 +155,92 @@ def test_l8_marker_and_free_form_block(routes):
     assert "L8" not in rules(found)
 
 
-def test_l9_thresholds(routes):
+def l9(text, routes, severity="error"):
+    return [f for f in run(text, routes) if f.rule == "L9" and f.severity == severity]
+
+
+def test_l9_thresholds_are_errors(routes):
     steps = "".join(f"{i}. Step {i}.\n" for i in range(1, lint.MAX_TASK_MAP_STEPS + 1))
-    assert "L9" not in rules(run(draft_text(["Returns 200."], extra=f"\n## Task map\n\n{steps}"), routes), "warning")
+    assert not l9(draft_text(["Returns 200."], extra=f"\n## Task map\n\n{steps}"), routes)
     steps += f"{lint.MAX_TASK_MAP_STEPS + 1}. One more.\n"
-    assert "L9" in rules(run(draft_text(["Returns 200."], extra=f"\n## Task map\n\n{steps}"), routes), "warning")
+    found = l9(draft_text(["Returns 200."], extra=f"\n## Task map\n\n{steps}"), routes)
+    assert found and "5 Task map steps" in found[0].message and "split" in found[0].message.lower()
     files = "".join(f"- `src/f{i}.py`\n" for i in range(lint.MAX_EXPECTED_FILES + 1))
-    assert "L9" in rules(run(draft_text(["Returns 200."], extra=f"\n## Expected files\n\n{files}"), routes), "warning")
+    assert l9(draft_text(["Returns 200."], extra=f"\n## Expected files\n\n{files}"), routes)
+
+
+def test_l9_criteria_stay_a_warning(routes):
+    text = draft_text([f"Returns {200 + i}." for i in range(lint.MAX_CRITERIA + 1)])
+    assert not l9(text, routes)
+    assert l9(text, routes, "warning")
+
+
+def brace_draft(*names: str, tests: int | None = 1) -> str:
+    return draft_text(["Returns 200."], tests=tests, extra=f"\n## Expected files\n\n{chr(10).join(names)}\n")
+
+
+def test_l9_counts_every_file_in_a_brace_span(routes):
+    seven = brace_draft("- `src/{a,b,c,d,e,f,g}.py`: the seven.")
+    found = l9(seven, routes)
+    assert found and "7 expected files" in found[0].message
+    six = brace_draft("- `src/{a,b,c,d,e,f}.py`: the six.")
+    assert not l9(six, routes)
+
+
+def test_l9_counts_a_file_named_twice_once(routes):
+    text = brace_draft("- `src/{a,b,c,d,e,f}.py`: six.", "- `src/a.py`: again.", "- `./src/b.py`: and again.")
+    assert not l9(text, routes)
+    assert "7 expected files" in l9(brace_draft("- `src/{a,b,c,d,e,f}.py`", "- `src/g.py`"), routes)[0].message
+
+
+@pytest.mark.parametrize("span,count", [
+    ("src/{a,b}/{x,y}.py", 4),  # two spans multiply
+    ("src/{a,{b,c}}.py", 3),  # nested
+    ("src/{a,b}.{py,pyi}", 4),
+    ("src/mod{,.bak}.py", 2),  # an empty alternative
+    ("src/{id}.py", 0),  # no comma: a route parameter, not a list
+    ("src/{a,b.py", 0),  # unbalanced
+    ("src/a,b}.py", 0),
+    ("src/{a,{b,c}.py", 0),
+    ("src/{}.py", 0),
+])
+def test_brace_spans_never_crash_and_expand_what_they_can(span, count):
+    assert len(draft.paths_in(f"`{span}`")) == count
+
+
+def test_brace_expansion_is_bounded():
+    assert len(draft.paths_in("`" + "".join("{a,b}" for _ in range(30)) + ".py`")) <= draft.MAX_BRACE_EXPANSION
+
+
+def l9_with_tests(n, routes):
+    return l9(draft_text(["Returns 200."], tests=n), routes)
+
+
+def test_l9_test_count_limit(routes):
+    assert not l9_with_tests(lint.MAX_TESTS, routes)
+    found = l9_with_tests(lint.MAX_TESTS + 1, routes)
+    assert found and "33 tests" in found[0].message and "split" in found[0].message.lower()
+
+
+def test_l9_missing_test_count_says_how_to_declare_it(routes):
+    found = l9(draft_text(["Returns 200."], tests=None), routes, "warning")
+    assert found and "Test count: N" in found[0].message and "## Test expectations" in found[0].message
+    assert not l9(draft_text(["Returns 200."], tests=None), routes)  # a warning, not an error
+
+
+@pytest.mark.parametrize("line", ["Test count: 12", "- Test count: 12", "* **Test count:** 12", "- **Test count**: 12"])
+def test_test_count_declaration_forms(line, routes):
+    text = draft_text(["Returns 200."], tests=None).replace("- pytest.\n", f"- pytest.\n{line}\n")
+    assert draft.parse(Path("d.md"), text).declared_tests() == (text.splitlines().index(line) + 1, 12)
+
+
+def test_a_count_outside_test_expectations_is_not_a_declaration(routes):
+    text = draft_text(["Returns 200."], tests=None, extra="\n## Context\n\nTest count: 3\n")
+    assert draft.parse(Path("d.md"), text).declared_tests() is None
+
+
+def test_a_parent_declares_no_tests(routes):
+    assert rules(run("# feat(x): a feature\n\nWhat it delivers.\n", routes, role="parent"), "warning") == set()
 
 
 def test_l10_fast_path(routes):
@@ -244,3 +323,9 @@ def test_assignments_and_echo_are_not_commands(tmp_path):
 def test_no_ci_sh(tmp_path):
     with pytest.raises(FileNotFoundError):
         ci.follow(tmp_path)
+
+
+def test_a_draft_without_test_expectations_does_not_crash_l9(routes):
+    text = draft_text(["Returns 200."]).replace("## Test expectations", "## Tests")
+    assert "L6" in rules(run(text, routes))
+    assert not l9(text, routes) and not l9(text, routes, "warning")

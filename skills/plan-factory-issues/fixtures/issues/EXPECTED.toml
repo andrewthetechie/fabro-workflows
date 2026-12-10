@@ -51,5 +51,13 @@ errors = ["L8"]
 warnings = []
 
 ["L9-oversized.md"]
-errors = []
-warnings = ["L9"]
+errors = ["L9"]
+warnings = []
+
+["L9-brace-paths.md"]
+errors = ["L9"]
+warnings = []
+
+["L9-too-many-tests.md"]
+errors = ["L9"]
+warnings = []

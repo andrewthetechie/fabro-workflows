@@ -21,4 +21,5 @@ The report renderer's branch coverage is below the rest of the package.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest, one test per listed branch.

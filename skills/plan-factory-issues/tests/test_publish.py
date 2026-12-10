@@ -278,3 +278,35 @@ def test_cli_refuses_a_plan_for_another_repository(tmp_path, monkeypatch, capsys
     assert plan_issues.main(["publish", str(p.path), "--yes"]) == 1
     assert "someone/else" in capsys.readouterr().err
     assert gh.log == []
+
+
+def _oversized_plan(tmp_path, **entry):
+    files = "".join(f"- `src/f{i}.py`\n" for i in range(7))
+    big = draft_text(["Returns 200."], extra=f"\n## Expected files\n\n{files}")
+    return make_plan(tmp_path, [{"key": "a", "lane": "agent", **entry}], {"a": big})
+
+
+def test_cli_refuses_an_oversized_issue_without_a_waiver(tmp_path, monkeypatch, capsys):
+    from conftest import REPO
+    gh = FakeGitHub()
+    _cli(monkeypatch, REPO, gh)
+    assert plan_issues.main(["publish", str(_oversized_plan(tmp_path)), "--yes"]) == 1
+    assert "the plan has errors" in capsys.readouterr().err
+    assert gh.log == []
+
+
+def test_cli_publishes_an_oversized_issue_with_a_reasoned_waiver(tmp_path, monkeypatch):
+    from conftest import REPO
+    gh = FakeGitHub()
+    _cli(monkeypatch, REPO, gh)
+    path = _oversized_plan(tmp_path, waive={"L9": "five of the seven files are fixtures"})
+    assert plan_issues.main(["publish", str(path), "--yes"]) == 0
+    assert gh.log
+
+
+def test_cli_refuses_a_waiver_without_a_reason(tmp_path, monkeypatch, capsys):
+    from conftest import REPO
+    gh = FakeGitHub()
+    _cli(monkeypatch, REPO, gh)
+    assert plan_issues.main(["publish", str(_oversized_plan(tmp_path, waive={"L9": " "})), "--yes"]) == 1
+    assert gh.log == []

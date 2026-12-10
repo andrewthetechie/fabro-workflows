@@ -22,4 +22,5 @@ The editor shows no spelling feedback.
 
 ## Test expectations
 
+- Test count: 3.
 - vitest: the decoration function returns one range for `teh` and none for a glossary name.

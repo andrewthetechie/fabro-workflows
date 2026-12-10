@@ -20,6 +20,7 @@ Release tags build no macOS artifacts.
 
 ## Test expectations
 
+- Test count: 3.
 - None; the workflow runs on the next tag.
 
 ## Expected files

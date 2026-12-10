@@ -20,6 +20,9 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 _TICK = re.compile(r"`([^`\n]+)`")
 _PATHLIKE = re.compile(r"^(?:\./)?[\w.@+-]+(?:/[\w.@+*-]+)*/?$")
+# `Test count: N` as its own line (a list item, bold or not) in `## Test expectations`.
+_TEST_COUNT = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?test\s+count(?::\*\*|\*\*:|:)\s*(\d+)\b", re.I)
+MAX_BRACE_EXPANSION = 256  # a `{a,b}` span repeated 30 times names 2**30 paths; stop counting well before
 
 
 @dataclass
@@ -82,6 +85,15 @@ class Draft:
                 out |= paths_in(s.text())
         return out
 
+    def declared_tests(self) -> tuple[int, int] | None:
+        """`(line, n)` from the `Test count: N` line in `## Test expectations`, or None."""
+        s = self.section("Test expectations")
+        for no, raw in (s.lines if s else []):
+            m = _TEST_COUNT.match(raw)
+            if m:
+                return no, int(m.group(1))
+        return None
+
     def body(self) -> str:
         """The issue body: the draft without its `# title` line and the blank lines after it."""
         lines = self.raw_lines[self.title_line:] if self.title else self.raw_lines
@@ -91,14 +103,55 @@ class Draft:
 
 
 def paths_in(text: str) -> set[str]:
+    """Every file a backticked span names: a brace list such as `src/{a,b}.py` names each file."""
     out = set()
     for span in _TICK.findall(text):
-        span = re.sub(r":\d+(?:-\d+)?$", "", span.strip())
-        if " " in span or not _PATHLIKE.match(span):
-            continue
-        if "/" in span or re.search(r"\.[A-Za-z0-9]{1,6}$", span):
-            out.add(span.removeprefix("./"))
+        for one in expand_braces(re.sub(r":\d+(?:-\d+)?$", "", span.strip())):
+            if " " in one or not _PATHLIKE.match(one):
+                continue
+            if "/" in one or re.search(r"\.[A-Za-z0-9]{1,6}$", one):
+                out.add(one.removeprefix("./"))
     return out
+
+
+def expand_braces(span: str) -> list[str]:
+    """Shell brace expansion: `a/{b,c}.py` is `a/b.py` and `a/c.py`; spans nest and multiply.
+
+    Only a span with a top-level comma is a list, so a route parameter (`{id}`) stays literal. A
+    span that does not balance is returned as written, to fail the path match. The result is cut
+    at MAX_BRACE_EXPANSION."""
+    out: list[str] = []
+    stack = [span]
+    while stack and len(out) < MAX_BRACE_EXPANSION:
+        cur = stack.pop()
+        found = _brace_list(cur)
+        if found is None:
+            out.append(cur)
+            continue
+        start, end, parts = found
+        stack.extend(cur[:start] + part + cur[end:] for part in reversed(parts))
+    return out
+
+
+def _brace_list(s: str) -> tuple[int, int, list[str]] | None:
+    """The first balanced `{a,b}` in `s` that has a top-level comma: (start, end, alternatives)."""
+    for start, ch in enumerate(s):
+        if ch != "{":
+            continue
+        depth, cuts = 0, [start]
+        for i in range(start, len(s)):
+            if s[i] == "{":
+                depth += 1
+            elif s[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    if len(cuts) == 1:
+                        break  # `{id}`: no comma at its own level
+                    cuts.append(i)
+                    return start, i + 1, [s[a + 1:b] for a, b in zip(cuts, cuts[1:])]
+            elif s[i] == "," and depth == 1:
+                cuts.append(i)
+    return None
 
 
 def parse(path: Path, text: str | None = None) -> Draft:

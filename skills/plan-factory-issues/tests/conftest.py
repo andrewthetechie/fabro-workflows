@@ -27,10 +27,11 @@ def routes() -> ci.Routes:
     return ci.follow(REPO)
 
 
-def draft_text(criteria: list[str], title: str = "feat(x): do the thing", extra: str = "") -> str:
+def draft_text(criteria: list[str], title: str = "feat(x): do the thing", extra: str = "", tests: int | None = 1) -> str:
     crit = "\n".join(f"- [ ] {c}" for c in criteria)
+    count = "" if tests is None else f"- Test count: {tests}.\n"
     return (f"# {title}\n\nA summary.\n\n## Context\n\n- `src/a.py:1` exists.\n\n## Requirements\n\n1. A thing.\n\n"
-            f"## Acceptance criteria\n\n{crit}\n\n## Non-goals\n\n- Nothing else.\n\n## Test expectations\n\n- pytest.\n{extra}")
+            f"## Acceptance criteria\n\n{crit}\n\n## Non-goals\n\n- Nothing else.\n\n## Test expectations\n\n- pytest.\n{count}{extra}")
 
 
 def make_plan(tmp: Path, issues: list[dict], drafts: dict[str, str], plan_id: str = "test-plan") -> Path:
