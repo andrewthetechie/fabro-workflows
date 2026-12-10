@@ -21,4 +21,5 @@ The dashboard components were committed without formatting.
 
 ## Test expectations
 
+- Test count: 0.
 - None beyond the existing suite.

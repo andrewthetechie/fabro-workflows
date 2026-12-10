@@ -23,4 +23,5 @@ The manual retry and the scheduler's retry reset different fields, so a manually
 
 ## Test expectations
 
+- Test count: 3.
 - pytest: retry a failed job through each path; both leave `error` NULL.

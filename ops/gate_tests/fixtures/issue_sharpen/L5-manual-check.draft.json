@@ -1,6 +1,6 @@
 {
   "status": "proposed",
-  "body": "The editor shows no spelling feedback.\n\n## Context\n\n- `src/editor/decorations.ts:10` is where inline decorations are added.\n\n## Requirements\n\n1. Misspelled words are underlined; names from the project glossary are not.\n\n## Acceptance criteria\n\n- [ ] The decoration function in `src/editor/decorations.ts` returns one range for a misspelled word and none for a glossary name.\n\n## Non-goals\n\n- Grammar checking.\n\n## Test expectations\n\n- vitest: the decoration function returns one range for `teh` and none for a glossary name.\n",
+  "body": "The editor shows no spelling feedback.\n\n## Context\n\n- `src/editor/decorations.ts:10` is where inline decorations are added.\n\n## Requirements\n\n1. Misspelled words are underlined; names from the project glossary are not.\n\n## Acceptance criteria\n\n- [ ] The decoration function in `src/editor/decorations.ts` returns one range for a misspelled word and none for a glossary name.\n\n## Non-goals\n\n- Grammar checking.\n\n## Test expectations\n\n- Test count: 3.\n- vitest: the decoration function returns one range for `teh` and none for a glossary name.\n",
   "post_deploy_checks": [],
   "changes": [
     {

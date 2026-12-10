@@ -20,4 +20,5 @@ The end-to-end login test fails after the session cookie rename.
 
 ## Test expectations
 
+- Test count: 3.
 - The existing spec.

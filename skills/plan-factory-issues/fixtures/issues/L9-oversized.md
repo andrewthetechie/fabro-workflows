@@ -23,6 +23,7 @@ Operators define services, packages and restrictions, and use them in estimates.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest and vitest for each part.
 
 ## Expected files

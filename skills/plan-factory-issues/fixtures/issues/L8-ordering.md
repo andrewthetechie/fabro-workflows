@@ -22,4 +22,5 @@ Blocked by #13.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest with the in-memory mailer.

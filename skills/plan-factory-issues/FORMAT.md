@@ -43,6 +43,7 @@ Verified facts at `main` (<date>). Proposals are under *Requirements*.
 
 ## Test expectations
 
+- Test count: <N, the test functions this issue writes or ports>
 - <runner, file, the case, a literal input and its expected output>
 
 ## Expected files            (optional: a hint, never an allowlist)
@@ -56,6 +57,11 @@ Verified facts at `main` (<date>). Proposals are under *Requirements*.
   `!`. There is no `style`.
 - **Sections** [L6]: Context, Requirements, Acceptance criteria, Non-goals and Test expectations are
   required, each once. A Split parent needs only the title and the summary.
+- **Test count** [L9]: a line `Test count: N` in `## Test expectations` (a list item, bold or not),
+  where N is the number of test functions the issue writes or ports. Count a ported suite by its
+  functions, not its files; an issue that changes no tests says `Test count: 0`. The number ends the
+  line: `40-50` or `32 (of 40)` is an error. With no such line the lint warns, because it cannot check
+  the size.
 - **Markers** [L8]: a draft carries no `<!-- fabro:... -->` line and no "Blocked by #N". The
   publisher writes the one marker a Child issue gets, from the plan's `after`.
 
@@ -107,10 +113,21 @@ with its files and the requirements it covers.
 `main` building and green. "Add the schema", "add the API", "add the UI" is three halves of
 nothing. A **prefactor** is its own slice, first, when it removes a named obstacle.
 
-**A slice fits one Ralph run** [L9]: at most 4 Task map steps and 6 expected files. Past that,
-measured runs auto-merged half as often and ended without a PR twice as often
-(`scripts/measure_sizes.py`). Split it before publishing; Ralph's 8-Task budget files the rest as a
-Remainder issue, and a 60-minute Iteration timeout ends a Task too large to finish.
+**A slice fits one Ralph run** [L9]: at most 4 Task map steps, 6 expected files and 32 tests.
+Over any of them, `check` reports an error and `publish` refuses the plan, so split the issue
+before publishing, or waive that limit with a reason (*Waivers*). A run with more Tasks merges less
+often and costs several times the box time; `scripts/factory_issues/lint.py` keeps the measurements
+beside the limits. The limits count like this:
+
+- **Expected files**: every file in `## Expected files` and `## Task map`. A brace list such as
+  `src/{a,b}.py` names each file, so it counts as two; a file named twice counts once, as does one
+  the Task map shortens (`b.py` for `src/b.py`).
+- **Tests**: the `Test count: N` line. 32 is 4 Task map steps at 8 tests each (ADR 0036 D4: a Task
+  writes at most 8 tests), derived and not measured.
+- **Acceptance criteria**: more than 9 is a warning only; the measurements show no trend.
+
+Ralph's 8-Task budget files the rest of an oversized issue as a Remainder issue, and a 60-minute
+Iteration timeout ends a Task too large to finish; neither is a reason to publish one.
 
 **Order** maps onto what the scheduler holds (ADR 0015 D4):
 
@@ -150,5 +167,7 @@ Add `priority` only when the operator asks. Other labels go in the entry's `labe
 ## Waivers
 
 A finding the operator accepts goes in the issue's plan entry, with the reason:
-`"waive": {"L9": "five of the seven files are fixtures"}`. L6, L7 and L8 cannot be waived: each one
-breaks the pipeline, not a heuristic.
+`"waive": {"L9.files": "five of the seven files are fixtures"}`. An L9 waiver covers one limit:
+`L9.steps`, `L9.files`, `L9.tests` or `L9.criteria`. An L9 error blocks `publish` until it is
+waived this way or the issue is split. L6, L7 and L8 cannot be waived: each one breaks the pipeline,
+not a heuristic.

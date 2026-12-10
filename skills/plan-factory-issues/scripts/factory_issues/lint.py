@@ -21,15 +21,37 @@ SOURCES = {
     "L6": "FORMAT.md; the `^## Post-deploy checks$` and `^- [ ] ` matches in ralph's and the merge phase's shell",
     "L7": "_shared/review-merge/review-merge.fabro, the merge gate's title check",
     "L8": "ADR 0015 D4; ops/scheduler/src/fabro_scheduler/split.py",
-    "L9": "scripts/measure_sizes.py, run 2026-11-10 over 205 ralph runs",
+    "L9": "scripts/measure_sizes.py, run 2026-11-10 over 205 ralph runs; the 2026-12-09 table over 279 runs "
+          "dispatched 2026-11-12 to 2026-12-09 (issue #120; kept beside MAX_TASK_MAP_STEPS); ADR 0036 D4 for the test limit",
     "L10": "docs/USER-GUIDE.md, The fast path and merge-on-green",
     "L11": "the cc-sdd amendment to #67 (docs/cc-sdd-research/01-adoption-plan.md, section 7)",
 }
 UNWAIVABLE = {"L6", "L7", "L8"}
+# L9 holds several limits, and a waiver names one (`L9.files`): a reason for seven files is not a
+# reason for forty tests.
+L9_LIMITS = ("steps", "files", "tests", "criteria")
+WAIVABLE = (set(SOURCES) - UNWAIVABLE - {"L9"}) | {f"L9.{x}" for x in L9_LIMITS}
 
-# L9. Re-measure with scripts/measure_sizes.py before changing one; the docstring there has the query.
-MAX_TASK_MAP_STEPS = 4  # 1-4 planned Tasks: 36% auto-merged (n=61). 5 or more: 15% (n=20).
-MAX_EXPECTED_FILES = 6  # 0-6 paths named: 42% auto-merged, 10% no PR (n=105). 7 or more: 23%, 22% (n=100).
+# L9. The 2026-11-10 figures beside the limits come from scripts/measure_sizes.py; run it again before
+# changing the Task map or file limit. It does not produce the table below, which issue #120 measured: the
+# script reads `ralph` runs only, and no lease, box-hours or timeouts.
+# Finished ralph and ralph-v2 runs dispatched 2026-11-12 to 2026-12-09, by planned Task count
+# (`run_summary.task_sources["plan"]`):
+#
+#   Planned Tasks | Runs | Lease p50   | Auto-merged | Box-hours per auto-merge | iterate_t1 timeouts
+#   1-3           | 187  | about 3h    | 132 (71%)   | 4.8                      | 8
+#   4             | 57   | 4.3h        | 28 (49%)    | 9.7                      | 11
+#   5-7           | 27   | 6.5-12.5h   | 12 (44%)    | 18.6                     | 4
+#   8 (the cap)   | 8    | 21.4h       | 2 (25%)     | 76.3                     | 16
+#
+# Six of the eight 8-Task runs were one repository's port issues, so part of the gap is harder work, not
+# size; within that repository 1-4 Tasks cost 13.3 box-hours per auto-merge and 8 Tasks cost 70.8.
+# The Task, file and test limits are errors: an oversized issue is split before it publishes, or waived
+# with a reason. The criteria limit is a warning: the measurements show no trend.
+MAX_TASK_MAP_STEPS = 4  # 2026-11-10: 1-4 planned Tasks 36% auto-merged (n=61); 5 or more 15% (n=20).
+MAX_EXPECTED_FILES = 6  # 2026-11-10: 0-6 paths named 42% auto-merged, 10% no PR (n=105); 7 or more 23%, 22% (n=100).
+TESTS_PER_TASK = 8  # ADR 0036 D4.
+MAX_TESTS = MAX_TASK_MAP_STEPS * TESTS_PER_TASK  # 32. Derived, not measured.
 MAX_CRITERIA = 9  # no outcome trend from 0 to 9 criteria (n=201); 9 is the edge of the data, not a cliff.
 # L10: the fast lane merges the standard way past 200 changed lines or 10 files.
 FAST_MAX_FILES = 10
@@ -100,18 +122,24 @@ class Finding:
     severity: str  # "error" | "warning"
     message: str
     waived: str | None = None
+    limit: str | None = None  # which of L9_LIMITS, for L9 alone
+
+    @property
+    def waiver_key(self) -> str:
+        """The key in a plan entry's `waive` that accepts this finding."""
+        return f"{self.rule}.{self.limit}" if self.limit else self.rule
 
     def __str__(self) -> str:
         sev = f"waived ({self.waived})" if self.waived else self.severity
-        return f"{self.path}:{self.line}: {self.rule} {sev}: {self.message}"
+        return f"{self.path}:{self.line}: {self.waiver_key} {sev}: {self.message}"
 
 
 def lint_draft(d: Draft, routes: ci.Routes | None, *, lane: str | None = None, role: str = "issue") -> list[Finding]:
     out: list[Finding] = []
     path = str(d.path)
 
-    def add(line: int, rule: str, severity: str, message: str) -> None:
-        out.append(Finding(path, line, rule, severity, message))
+    def add(line: int, rule: str, severity: str, message: str, limit: str | None = None) -> None:
+        out.append(Finding(path, line, rule, severity, message, limit=limit))
 
     # L7: the title. The merge gate refuses any other title, so the PR could never auto-merge.
     if d.title is None:
@@ -191,19 +219,35 @@ def lint_draft(d: Draft, routes: ci.Routes | None, *, lane: str | None = None, r
             for span in command_spans(text):
                 _route(add, c.line, text, span, routes)
 
-    # L9: one Ralph run.
+    # L9: one Ralph run. Too big is an error, because the box time it costs is not recovered by a warning.
     steps, files, n_crit = d.task_map_steps(), d.expected_files(), len(d.criteria())
     if role == "issue":
         if steps > MAX_TASK_MAP_STEPS:
-            add(d.section("Task map").line, "L9", "warning",
-                f"{steps} Task map steps (over {MAX_TASK_MAP_STEPS}); runs planned past 4 Tasks auto-merged half as often. Split it")
+            add(d.section("Task map").line, "L9", "error",
+                f"{steps} Task map steps (over {MAX_TASK_MAP_STEPS}): too big for one Ralph run; 40% of runs planned past 4 Tasks "
+                f"auto-merged, against 66% of the rest. Split it into issues of at most {MAX_TASK_MAP_STEPS} steps", limit="steps")
         if len(files) > MAX_EXPECTED_FILES:
             s = d.section("Expected files") or d.section("Task map")
-            add(s.line, "L9", "warning",
-                f"{len(files)} expected files (over {MAX_EXPECTED_FILES}); runs naming more than 6 ended without a PR twice as often")
+            add(s.line, "L9", "error",
+                f"{len(files)} expected files (over {MAX_EXPECTED_FILES}): too big for one Ralph run, and runs naming more than 6 "
+                f"ended without a PR twice as often. Split it into issues of at most {MAX_EXPECTED_FILES} files each", limit="files")
+        declared, unreadable = d.declared_tests(), d.unreadable_test_counts()
+        tests = d.section("Test expectations")
+        for line, value in unreadable:  # an error: read as no count, it would let any number of tests through
+            add(line, "L9", "error", f"`Test count: {value}` is not a count; write one whole number and nothing after it, "
+                "`Test count: N`", limit="tests")
+        if declared is None and not unreadable and tests is not None:  # a missing section is L6's error already
+            add(tests.line, "L9", "warning",
+                "declare how many test functions this issue writes or ports: a line `Test count: N` in `## Test expectations`; "
+                f"L9 limits it to {MAX_TESTS}", limit="tests")
+        elif declared is not None and declared[1] > MAX_TESTS:
+            add(declared[0], "L9", "error",
+                f"{declared[1]} tests declared (over {MAX_TESTS}): too big for one Ralph run, because {MAX_TESTS} is "
+                f"{MAX_TASK_MAP_STEPS} Task map steps at {TESTS_PER_TASK} tests each. Split it into issues of at most "
+                f"{MAX_TESTS} tests", limit="tests")
         if n_crit > MAX_CRITERIA:
             add(d.section("Acceptance criteria").line, "L9", "warning",
-                f"{n_crit} acceptance criteria (over {MAX_CRITERIA}); check that this is one slice")
+                f"{n_crit} acceptance criteria (over {MAX_CRITERIA}); check that this is one slice", limit="criteria")
 
     # L10: the fast lane.
     if lane == "fast-path":

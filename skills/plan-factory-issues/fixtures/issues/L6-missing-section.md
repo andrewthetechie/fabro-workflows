@@ -12,6 +12,7 @@ An expired password-reset token still resets the password.
 
 ## Test expectations
 
+- Test count: 3.
 - pytest with a frozen clock.
 
 ## Post-Deploy Checks

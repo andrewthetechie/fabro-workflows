@@ -23,4 +23,5 @@ A billing run retried after a timeout charges every customer it already charged 
 
 ## Test expectations
 
+- Test count: 3.
 - pytest, with `charge` replaced by a fake that counts calls: run `"run-1"` twice over three customers; the count is 3.
