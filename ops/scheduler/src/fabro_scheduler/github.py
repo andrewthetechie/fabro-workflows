@@ -96,6 +96,11 @@ REMAINDER_LABEL = "agent-remainder"
 # promotes it -- never `backlog`, which would implement it against a `main` that
 # lacks its predecessor (the ADR 0011 D6 same-repo saturation race, again).
 HELD_LABEL = "agent-held"
+# An issue a workflow returned to triage: `backlog`, `ralph` and `ralph-v2`
+# `return_to_triage` (and the triage phase) swap `agent` + `agent-in-progress` for it,
+# so it is already out of the queue and not in EXCLUDED_LABELS. It waits on a person's
+# answers. The scheduler only counts it (issue #95).
+NEEDS_INFO_LABEL = "needs-info"
 # A Split parent: an issue triage divided into Child issues. It is never worked
 # and never labelled `agent`; the scheduler closes it when every child lands.
 SPLIT_LABEL = "agent-split"

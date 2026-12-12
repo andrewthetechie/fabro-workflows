@@ -391,7 +391,7 @@ def build_app(
         ]
 
     def waiting_counts(now: datetime) -> dict[str, dict[str, LabelTally]]:
-        """Each schedulable repo's `agent-held` and `agent-stuck` counts (issue #95).
+        """Each schedulable repo's `agent-held`, `agent-stuck` and `needs-info` counts (issue #95).
 
         A count never read is `None`, and one not confirmed for several polls is `old`:
         neither may read as a current zero.
@@ -413,6 +413,7 @@ def build_app(
             repo.name: {
                 "held": tally(repo.name, github.HELD_LABEL),
                 "stuck": tally(repo.name, github.STUCK_LABEL),
+                "needs_info": tally(repo.name, github.NEEDS_INFO_LABEL),
             }
             for repo in config.schedulable_repos()
         }
@@ -633,6 +634,7 @@ def build_app(
                 **_repo_status_payload(status),
                 "held": waiting[status.name]["held"].count,
                 "stuck": waiting[status.name]["stuck"].count,
+                "needs_info": waiting[status.name]["needs_info"].count,
             }
             for status in repo_statuses(config.schedulable_repos(), store)
         ]
@@ -1336,7 +1338,11 @@ def build_app(
 
         waiting = waiting_counts(now)
         totals = {}
-        for key, label in (("held", github.HELD_LABEL), ("stuck", github.STUCK_LABEL)):
+        for key, label in (
+            ("held", github.HELD_LABEL),
+            ("stuck", github.STUCK_LABEL),
+            ("needs_info", github.NEEDS_INFO_LABEL),
+        ):
             tallies = [repo[key] for repo in waiting.values()]
             known = [t.count for t in tallies if t.count is not None]
             totals[key] = LabelTally(
@@ -1357,8 +1363,8 @@ def build_app(
                 "slots": slots,
                 "phases": PHASES,
                 "phase_names": PHASE_NAMES,
-                # Issue #95: the issues out of the queue under `agent-held` and
-                # `agent-stuck`, per repo and in total.
+                # Issue #95: the issues out of the queue under `agent-held`,
+                # `agent-stuck` and `needs-info`, per repo and in total.
                 "waiting": waiting,
                 "totals": totals,
                 "now": now,

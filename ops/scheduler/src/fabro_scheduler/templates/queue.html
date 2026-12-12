@@ -89,6 +89,7 @@
     <div><dt>Queued</dt><dd><a href="#queue">{{ items|length }}</a></dd></div>
     <div title="Open issues labelled agent-held: waiting on an earlier child issue"><dt>Held</dt><dd>{{ tally(totals.held) }}</dd></div>
     <div title="Open issues labelled agent-stuck: a person has to re-arm them"><dt>Stuck</dt><dd class="{{ 'bad-text' if totals.stuck.count }}">{{ tally(totals.stuck) }}</dd></div>
+    <div title="Open issues labelled needs-info: waiting on a person's answers to triage questions"><dt>Needs info</dt><dd>{{ tally(totals.needs_info) }}</dd></div>
     <div title="Out of the queue under a precheck-* label"><dt>Precheck holds</dt><dd><a href="#precheck">{{ held|length }}</a></dd></div>
   </dl>
   <div class="gates">
@@ -276,6 +277,7 @@
     <th class="num">Queued</th>
     <th class="num" title="Open issues labelled agent-held">Held</th>
     <th class="num" title="Open issues labelled agent-stuck">Stuck</th>
+    <th class="num" title="Open issues labelled needs-info">Needs info</th>
     <th>Inventory</th>
     <th class="num">Last good fetch</th>
   </tr></thead>
@@ -287,6 +289,7 @@
       <td class="num">{{ repo.item_count }}</td>
       <td class="num">{{ tally(waiting[repo.name].held) }}</td>
       <td class="num {{ 'bad-text' if waiting[repo.name].stuck.count }}">{{ tally(waiting[repo.name].stuck) }}</td>
+      <td class="num">{{ tally(waiting[repo.name].needs_info) }}</td>
       <td>
         {%- if repo.stale -%}<span class="warn">stale</span>
         {%- elif repo.pending -%}<span class="muted">not yet fetched</span>

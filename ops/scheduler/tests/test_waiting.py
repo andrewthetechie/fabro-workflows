@@ -1,4 +1,4 @@
-"""The `agent-held` and `agent-stuck` counts (issue #95), from GitHub to the page."""
+"""The `agent-held`, `agent-stuck` and `needs-info` counts (issue #95), from GitHub to the page."""
 
 from __future__ import annotations
 
@@ -69,8 +69,11 @@ def test_a_refusal_raises():
 
 
 @respx.mock
-def test_the_poll_stores_both_counts_and_a_failure_keeps_the_last_one(store):
-    answers = {"agent-held": [labelled(1, "agent-held"), labelled(2, "agent-held")]}
+def test_the_poll_stores_every_count_and_a_failure_keeps_the_last_one(store):
+    answers = {
+        "agent-held": [labelled(1, "agent-held"), labelled(2, "agent-held")],
+        "needs-info": [labelled(5, "needs-info")],
+    }
 
     def reply(request):
         label = request.url.params.get("labels")
@@ -87,6 +90,7 @@ def test_the_poll_stores_both_counts_and_a_failure_keeps_the_last_one(store):
     counts = store.label_counts()
     assert counts[("o/a", "agent-held")]["count"] == 2
     assert counts[("o/a", "agent-stuck")]["count"] == 4
+    assert counts[("o/a", "needs-info")]["count"] == 1
     assert store.fetch_state("o/a").last_error is None
 
 
@@ -96,7 +100,9 @@ def test_the_page_and_the_api_show_each_repos_counts_and_the_total(store):
     for repo in config.schedulable_repos():
         store.set_label_count(repo.name, "agent-held", 2, None, now)
         store.set_label_count(repo.name, "agent-stuck", 0, None, now)
+        store.set_label_count(repo.name, "needs-info", 1, None, now)
     store.set_label_count("andrewthetechie/writers-app", "agent-stuck", 3, None, now)
+    store.set_label_count("andrewthetechie/writers-app", "needs-info", 4, None, now)
     client = TestClient(build_app(config, store, github_token="ghp_test"))
 
     rows = {row["repo"] if "repo" in row else row["name"]: row for row in client.get("/api/repos").json()}
@@ -104,11 +110,15 @@ def test_the_page_and_the_api_show_each_repos_counts_and_the_total(store):
 
     assert rows["andrewthetechie/writers-app"]["stuck"] == 3
     assert rows["andrewthetechie/writers-app"]["held"] == 2
+    assert rows["andrewthetechie/writers-app"]["needs_info"] == 4
     assert f">{2 * len(config.schedulable_repos())}</a>" in html
     assert (
         "https://github.com/andrewthetechie/writers-app/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-stuck"
         in html
     )
+    assert "label%3Aneeds-info" in html
+    assert "Needs info" in html
+    assert f">{len(config.schedulable_repos()) + 3}</a>" in html, "the total sums every repo"
     assert "Not confirmed recently" not in html
 
 
@@ -117,6 +127,7 @@ def test_a_count_never_read_is_unknown_and_an_old_one_is_marked(store):
     client = TestClient(build_app(config, store, github_token="ghp_test"))
 
     assert client.get("/api/repos").json()[0]["held"] is None
+    assert client.get("/api/repos").json()[0]["needs_info"] is None
     assert "unknown" in client.get("/").text
 
     old = datetime.now(UTC) - timedelta(hours=2)

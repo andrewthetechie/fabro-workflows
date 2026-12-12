@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS repo_etag (
 );
 
 -- How many open issues of each repo carry a label that keeps them out of the queue
--- and that the operator wants to see counted (`agent-held`, `agent-stuck`; issue #95).
+-- and that the operator wants to see counted (`agent-held`, `agent-stuck`, `needs-info`;
+-- issue #95).
 -- Written by the inventory poll. No row means never read, which the page shows as
 -- unknown and never as zero. `etag` is NULL when the list ran to more than one page.
 CREATE TABLE IF NOT EXISTS label_counts (

@@ -27,6 +27,7 @@ import httpx
 from .config import RepoConfig
 from .github import (
     HELD_LABEL,
+    NEEDS_INFO_LABEL,
     REQUEST_TIMEOUT_SECONDS,
     STUCK_LABEL,
     GitHubError,
@@ -127,13 +128,13 @@ class InventoryPoller:
         self._count_waiting(repo)
 
     def _count_waiting(self, repo: RepoConfig) -> None:
-        """Count the open `agent-held` and `agent-stuck` issues (issue #95).
+        """Count the open `agent-held`, `agent-stuck` and `needs-info` issues (issue #95).
 
         **Never raises**, and a failure keeps the last count rather than marking the
         inventory stale: the queue itself is fine. The page shows a count that has not
         been confirmed for a while as old.
         """
-        for label in (HELD_LABEL, STUCK_LABEL):
+        for label in (HELD_LABEL, STUCK_LABEL, NEEDS_INFO_LABEL):
             try:
                 stored = self._store.label_counts().get((repo.name, label))
                 result = count_label(
